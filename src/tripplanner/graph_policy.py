@@ -10,7 +10,11 @@ from typing import Any, Literal, TypeAlias
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 
-from tripplanner.hotel_research import current_hotel_research, unresearched_hotel_cities
+from tripplanner.hotel_research import (
+    current_hotel_research,
+    hotel_search_stalled,
+    unresearched_hotel_cities,
+)
 from tripplanner.tools.request_asks import unmet_asks
 from tripplanner.tools.trip_planner import (
     core_planning_completion_gaps,
@@ -419,7 +423,9 @@ def trip_hotel_search_requirement(
         name for index, name in positions if index > latest_human
     }
     pending_cities = unresearched_hotel_cities(messages, active_trip)
-    if "search_hotels" in current_turn_names and not pending_cities:
+    if "search_hotels" in current_turn_names and (
+        not pending_cities or hotel_search_stalled(messages)
+    ):
         return None
     if not active_trip.get("destination") or not active_trip.get("day_wise_itinerary"):
         return None
