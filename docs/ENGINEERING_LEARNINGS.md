@@ -2561,3 +2561,15 @@ a manual operator action rather than an automatic deployment permission expansio
   Preserve manual gallery validation so this narrower gate is not mistaken for
   proof that cached photos render. Test expired signatures, absent production
   photos, malformed contracts, and unsupported URLs without provider traffic.
+
+## 2026-12-21 - A forced tool must be released when it stops making progress
+
+- `trip_hotel_search_requirement` in `graph_policy` forced `search_hotels` until
+  `unresearched_hotel_cities` was empty, and that match is by exact city name.
+  A Kodaikanal trip whose day city read like a route never matched the searched
+  city, so every phase was forced back to the same search. The model could not
+  save, the chat repeated "Looked up stays, no live room rate", and the stream
+  was cut by the hosting ingress timeout long before `MAX_TOOL_PHASES_PER_TURN`.
+- Any gate that sets `tool_choice` needs a progress test of its own, not only
+  its success condition: `hotel_search_stalled` releases the hotel gate once a
+  repeated batch searches no city the turn has not already searched.

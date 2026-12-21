@@ -3,7 +3,7 @@ import json
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
 from tripplanner.graph_policy import resolve_completion_policy, saved_itinerary_reply
-from tripplanner.hotel_research import unresearched_hotel_cities
+from tripplanner.hotel_research import hotel_search_stalled, unresearched_hotel_cities
 from tripplanner.tools import trip_rebalance
 from tripplanner.tools.hotel_search import _city_in_address
 from tripplanner.tools.itinerary_edit import _restore_undeclared_legs, _settle_plan_legs
@@ -26,6 +26,45 @@ def test_hotel_search_must_cover_each_overnight_city():
         {"name": "search_hotels", "args": {"city": "Madurai"}, "id": "hotels"},
     ])]
     assert unresearched_hotel_cities(messages, plan) == ["Kanyakumari", "Rameshwaram"]
+
+
+def test_repeated_hotel_search_for_unmatched_city_stops_forcing():
+    """A route-labelled day city never matches the searched city by name."""
+    result = json.dumps({
+        "hotel_research": {"city": "Kodaikanal", "reason": "rate_and_availability_unverified"},
+        "candidates": [{"name": "The Carlton", "place_id": "property"}],
+    })
+    plan = {"destination": "Kodaikanal", "day_wise_itinerary": [
+        {"day": 1, "city": "Madurai to Kodaikanal",
+         "stops": [{"name": "Hotel TBD", "kind": "hotel"}]},
+    ]}
+    messages = [HumanMessage(content="Plan a Kodaikanal trip"),
+                AIMessage(content="", tool_calls=[
+                    {"name": "create_trip_plan", "args": {}, "id": "create"}]),
+                ToolMessage(tool_call_id="create", content="Created")]
+    forced = []
+    for index in range(4):
+        decision = resolve_completion_policy(messages=messages, active_trip=plan,
+                                             proposal_only=False, has_planning_intent=True)
+        forced.append(decision.forced_tool)
+        messages += [AIMessage(content="", tool_calls=[
+            {"name": "search_hotels", "args": {"city": "Kodaikanal"}, "id": f"h{index}"}]),
+            ToolMessage(tool_call_id=f"h{index}", content=result)]
+    assert forced[:2] == ["search_hotels", "search_hotels"]
+    assert "search_hotels" not in forced[2:]
+
+
+def test_new_city_in_follow_up_hotel_batch_keeps_road_trip_gate_open():
+    plan = {"day_wise_itinerary": [{"day": 1, "stops": [
+        {"name": f"{city} hotel TBD", "kind": "hotel"}
+        for city in ["Madurai", "Rameshwaram", "Kanyakumari"]
+    ]}]}
+    messages = [HumanMessage(content="Plan the road trip")]
+    for index, city in enumerate(["Madurai", "Rameshwaram"]):
+        messages.append(AIMessage(content="", tool_calls=[
+            {"name": "search_hotels", "args": {"city": city}, "id": f"h{index}"}]))
+    assert unresearched_hotel_cities(messages, plan) == ["Kanyakumari"]
+    assert not hotel_search_stalled(messages)
 
 
 def test_hotel_city_matching_accepts_known_spellings_but_not_other_cities():

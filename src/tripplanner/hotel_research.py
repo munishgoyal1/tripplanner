@@ -85,6 +85,28 @@ def unresearched_hotel_cities(messages, plan):
     return sorted(cities)
 
 
+def hotel_search_stalled(messages):
+    """True when this turn's latest hotel search batch found no new city.
+
+    The forced hotel search waits for every placeholder city to be searched, and
+    that match is by exact name. A day labelled "Madurai to Kodaikanal" never
+    matches a search for "Kodaikanal", so without this the gate re-forced the
+    same search on every phase until the turn's liveness budget ran out.
+    """
+    batches = []
+    for message in messages:
+        if isinstance(message, HumanMessage):
+            batches.clear()
+        elif isinstance(message, AIMessage):
+            cities = {
+                normalize_hotel_locality(call["args"].get("city") or "")
+                for call in message.tool_calls if call["name"] == "search_hotels"
+            }
+            if cities:
+                batches.append(cities)
+    return len(batches) >= 2 and batches[-1] <= set().union(*batches[:-1])
+
+
 def lodging_concern(stop, plan, day_date=""):
     rows = plan.get("lodging_research")
     rows = rows if isinstance(rows, dict) else {}
