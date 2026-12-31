@@ -199,3 +199,16 @@ def test_partition_version_and_empty_unique_keys_are_not_conflicts():
         assert copy._comparable_policy(field, old) == copy._comparable_policy(field, new)
     other = {"uniqueKeyPolicy": {"uniqueKeys": [{"paths": ["/email"]}]}}
     assert copy._comparable_policy("uniqueKeyPolicy", other) != []
+
+
+@pytest.mark.parametrize("version", [None, 2])
+def test_ttl_alignment_restates_the_existing_partition_key_version(version):
+    calls = []
+    key = {"paths": ["/user_id"], "kind": "Hash", **({"version": version} if version else {})}
+    database = SimpleNamespace(
+        get_container_client=lambda name: SimpleNamespace(read=lambda: {"partitionKey": key}),
+        replace_container=lambda name, **kwargs: calls.append(kwargs),
+    )
+    copy._match_container_ttl(database, "alert_events", 60)
+    assert calls[0]["partition_key"]["version"] == (version or 1)
+    assert calls[0]["default_ttl"] == 60

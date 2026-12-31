@@ -261,6 +261,8 @@ resource alertEventsContainers 'Microsoft.DocumentDB/databaseAccounts/sqlDatabas
         paths: ['/user_id']
         kind: 'Hash'
       }, contains(partitionKeyV2Containers, '${databaseName}/alert_events') ? { version: 2 } : {})
+      // 180 days; matches _CONTAINER_TTLS in src/tripplanner/storage_cosmos.py.
+      defaultTtl: 15552000
     }
   }
 }]

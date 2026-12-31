@@ -395,7 +395,10 @@ def _match_container_ttl(database: Any, name: str, default_ttl: int | None) -> N
     properties = database.get_container_client(name).read()
     database.replace_container(
         name,
-        partition_key=PartitionKey(path="/user_id"),
+        # The service rejects any partition key change, and the SDK defaults to version 2.
+        partition_key=PartitionKey(
+            path="/user_id", version=(properties.get("partitionKey") or {}).get("version", 1)
+        ),
         indexing_policy=properties.get("indexingPolicy"),
         default_ttl=default_ttl,
         conflict_resolution_policy=properties.get("conflictResolutionPolicy"),
