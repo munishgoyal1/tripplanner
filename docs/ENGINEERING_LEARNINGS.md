@@ -2590,3 +2590,17 @@ a manual operator action rather than an automatic deployment permission expansio
   never the message). Without it the logs could not say why Google refused.
 - A long stream needs its own keepalive. `/chat/stream` sends an SSE comment every
   15 s of silence; clients ignore comments, so no client change is needed.
+
+## 2026-12-31 - Build the image from the lockfile and public registries
+
+- Two release builds failed because the 1ES mirror returned 404 for freshly
+  resolved `langgraph` 1.3.6 and `langchain` 1.7.1. The GitHub workflow now passes
+  the public npm and PyPI indexes; the Dockerfile default stays for local builds
+  on networks that block them.
+- Those versions were not the tested ones (`uv.lock` had 1.2.2 and 1.3.2). The
+  image installed from `pyproject.toml` lower bounds, so a rebuild of an unchanged
+  commit could ship different libraries. It now installs `uv.lock` exactly.
+- An ARM what-if with no deletes does not prove secrets survive. `main.bicep`
+  omits a secret whose value is empty, so a key missing from `.env.prod` is removed
+  from the live app without appearing as a delete. Compare live secret names with
+  the environment file before a full deploy.

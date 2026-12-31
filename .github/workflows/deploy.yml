@@ -40,6 +40,12 @@ jobs:
         with:
           context: .
           push: true
+          # GitHub runners reach the public registries directly. The Dockerfile
+          # default is a mirror for networks that block them; it returned 404
+          # for current packages on 2026-12-31 and failed the release build.
+          build-args: |
+            NPM_REGISTRY=https://registry.npmjs.org/
+            PYTHON_PACKAGE_INDEX=https://pypi.org/simple/
           tags: |
             ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ github.sha }}
             ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest
