@@ -64,6 +64,9 @@ flowchart TD
     API -. progress and completion events .-> Mobile
 ```
 
+For detailed code, agent-loop, data and storage views, see
+[`architecture-diagrams.md`](architecture-diagrams.md).
+
 The architecture intentionally combines probabilistic model behavior with
 deterministic boundaries:
 
@@ -163,12 +166,15 @@ Cosmos containers have explicit ownership:
 
 | Container | Data |
 | --- | --- |
+| `users` | Active-trip pointer, preferences, chat transcripts, retry and email idempotency records, monthly usage |
 | `trips` | Trip documents and revisions |
-| `conversations` | Assistant conversation state |
-| `events` | Durable trip events and delivery metadata |
-| `about_me` | User preference profiles |
-| `email_exports` | Idempotent export records |
-| `guest_credentials` | Scoped guest capability records |
+| `documents` | Traveller document fields |
+| `shared_trips` | Share-link snapshots |
+| `places_cache`, `tool_cache` | Cached provider results |
+
+Operational containers and retention are listed in
+[`../CODEMAP.md`](../CODEMAP.md#persistence-contracts). Guest credentials are
+signed tokens and are not stored.
 
 Canary and production databases are isolated. Local emulator data is stateful and
 must not be reset automatically.

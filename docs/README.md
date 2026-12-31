@@ -48,6 +48,7 @@ choose." Canonical documents answer "what is true now."
 | [`development/agent-workflow.md`](development/agent-workflow.md) | Cross-agent process contract: branch and worktree convention, the feature-brief requirement, the definition of done, and the validation floor |
 | [`development/testing.md`](development/testing.md) | Test selection, validation tiers, and suite health — the periodic full-suite run and its known-failure baseline |
 | [`development/architecture-onboarding.md`](development/architecture-onboarding.md) | Guided architecture and codebase onboarding for new engineers |
+| [`development/architecture-diagrams.md`](development/architecture-diagrams.md) | Six Mermaid diagrams in one file: system, code map, chat turn, agent loop, data flow, and storage |
 | [`development/dev.md`](development/dev.md) | Local development guidance |
 | [`development/new-machine-setup.md`](development/new-machine-setup.md) | Reproduce the Windows/macOS toolchain, VS Code/Copilot settings, and four-agent layout |
 | [`development/parallel-agent-development.md`](development/parallel-agent-development.md) | Parallel coding-agent worktrees, merge checkpoints, and VS Code voice input |

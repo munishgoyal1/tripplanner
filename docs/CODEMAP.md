@@ -21,6 +21,9 @@ React web / Expo mobile / CLI
  local JSON or Azure Cosmos DB persistence
 ```
 
+See [architecture diagrams](development/architecture-diagrams.md) for the system, code,
+chat-turn, agent-loop, data and storage views.
+
 The project has one trip agent. Do not add router or personal-assistant agents.
 The Assistant builds the itinerary; Details and Map mutate the same persisted
 trip through shared API contracts.
@@ -62,14 +65,12 @@ resets the active path; `map_view.py` builds legs separately for each segment.
 
 | Path | Owns |
 | --- | --- |
-| `src/tripplanner/graph.py` | Agent/tool loop, model invocation and telemetry, and model-facing tool-result budget |
+| `src/tripplanner/graph.py` | Shared graph state (`AgentState`), agent/tool loop, model invocation and telemetry, and model-facing tool-result budget |
 | `src/tripplanner/model_recovery.py` | One retry for transient model read/protocol failures at the invocation boundary, never the graph/tool boundary; recovery events and sampled metrics |
 | `src/tripplanner/hotel_research.py` | Current-turn hotel tool evidence, city/date research persistence payload and lodging concerns; rates and availability stay distinct from property recommendations |
 | `src/tripplanner/graph_policy.py` | Pure forced-tool and completion-requirement precedence, semantic tool-phase budget, conservative whole-trip intent, creation/resume confirmation eligibility and departure-notice text. `latest_user_changes_trip` treats a trip-wide fact or an edit on a saved trip as planning intent; a stated fact (`latest_user_states_trip_fact`) also forces a full-itinerary `update_trip_plan` via `trip_wide_change_requirement` |
 | `src/tripplanner/tools/trip_facts.py` | Pure trip-wide facts read from the plan (`local_road_mode`: own car from `local_transport`, `trip_constraints`, notes or the preference snapshot) and `fact_conflicts`, the rows/notes/summaries that still contradict them; feeds core and planning completion gaps and persistence warnings, and the view's Drive legs |
-| `src/tripplanner/state.py` | Shared graph state and merge behavior |
 | `src/tripplanner/prompts.py` | Agent instructions, dated prompt assembly and compact current-trip facts supplied by the graph on every model call; full itinerary detail remains behind get_trip_plan |
-| `src/tripplanner/workflow.py` | Trip-planning workflow helpers |
 | `src/tripplanner/agents/trip_agent.py` | Phase-selected tool sets and the exhaustive read/trip-write/profile-write/external-write capability registry used by proposal-only mode |
 | `src/tripplanner/chat_turn.py` | Transport-neutral replay/admission, departure-notice snapshot, cap and conversation-limit decisions, interrupted-turn persistence, final transcript persistence, passive learning, and completion telemetry shared by JSON and SSE chat |
 | `src/tripplanner/api.py` | FastAPI assembly, hosted identity boundary, JSON/SSE chat transport, production SPA mount |
@@ -105,7 +106,6 @@ resets the active path; `map_view.py` builds legs separately for each segment.
 | `src/tripplanner/caching.py` | Shared memory/Redis backend and environment-wide TTL policy for disposable runtime caches; stable and volatile regions have independent no-expiry overrides |
 | `src/tripplanner/places_budget.py` | Default-deny paid-provider execution **authorization** for explicit user-interaction and corpus-generation scopes; reusable view builders, audits, tests and background work cannot create a scope and so cannot spend. `route_may_spend` extends that to HTTP: a `GET` is a projection of a trip that already exists and gets no scope, so re-opening the planner cannot buy anything, while mutations, exports, shared-trip reads and an explicit corpus-generation header keep theirs. Per-scope call ceilings were retired in favour of the INR ceiling in `cost_ledger.py`; counts remain as telemetry and parallel workers share one thread-safe scope |
 | `src/tripplanner/tools/google_places.py`, `place_hours.py`, `routing.py`; `src/tripplanner/web/itinerary_export.py` | Lowest shared paid-Google cache boundaries for successful Places queries/reviews, hours payloads, Routes responses, and Static Maps images; reads precede paid-budget consumption so direct and graph callers share results |
-| `src/tripplanner/models.py` | Core trip and itinerary models |
 | `src/tripplanner/json_store.py` | Atomic local JSON replacement and Windows-lock retry |
 | `src/tripplanner/http_client.py` | Outbound HTTP runtime: pooled connections and TLS reuse, per-endpoint latency budget, circuit breaking (including Google Maps 401/403), `outbound_call` telemetry with Google's refusal code, and a second default-deny check for known billable Google hosts. Every remote dependency goes through it |
 | `src/tripplanner/circuit_breaker.py` | Pure per-endpoint breaker state machine (closed/open/half-open) |
@@ -131,13 +131,11 @@ resets the active path; `map_view.py` builds legs separately for each segment.
 | `src/tripplanner/decisions/booking_stays.py` | Per-night reconciliation after an actual hotel report; identity-scoped gaps, checkout-only anchors and recovery without overwriting unrelated stays |
 | `frontend/src/components/BookingPage.tsx`, `frontend/src/bookingApi.ts` | Responsive `/bookings` research/review/lock/report surface and revision-bound API; direct toolbar navigation, saved search target selection and existing ExportModal delivery |
 | `src/tripplanner/web/itinerary_email.py` | Itinerary email composition handoff, ACS/SMTP delivery, provider usage telemetry, mail-client fallback, and durable idempotency orchestration; `api.py` retains identity and HTTP adaptation |
-| `src/tripplanner/persistence.py` | Local JSON persistence boundary |
 | `src/tripplanner/storage_cosmos.py` | Cosmos implementation and conditional replacement; hosted managed identity gets IaC-owned database/container proxies without schema mutation |
 | `src/tripplanner/cosmos_debug.py` | Separate Azure CLI authenticated reader for an exact user/trip; optional transcript, point reads only, no application settings import |
 | `src/tripplanner/secondary_cache.py`, `cache_merge.py` | Optional cache-only Cosmos client and shared timestamp-aware merge policy; fixed Places/global-tool partitions, fail-open reads, asynchronous tool writes, and ETag retries |
-| `src/tripplanner/trip_events.py` | Durable trip event ownership |
-| `src/tripplanner/about_me_store.py` | Preference profile persistence |
-| `src/tripplanner/export.py` | Export composition |
+| `src/tripplanner/tools/user_preferences.py` | Preference profile persistence, including About Me, in Cosmos or local JSON |
+| `src/tripplanner/web/itinerary_export.py` | Print/PDF-friendly itinerary HTML and export composition |
 | `src/tripplanner/web/itinerary_trip_book.py` | Lab 5 Option B layered Trip Book HTML: contents and readiness, trip brief, executable days with numbered circuit insets, then essentials, documents, and optional place context |
 | `src/tripplanner/web/itinerary_pdf.py` | PDF bytes from the same export HTML via Chromium/Edge print-to-PDF when available; stop photos are inlined as data URIs (Places media fallback) before print, distinct images fetched concurrently; each print attempt gets a private `--user-data-dir`, discarded output, and a process-tree kill on timeout, and one hung attempt (or a 60s total deadline) ends the browser path; ReportLab keeps the day/stop structure and can embed the same photo bytes. `build_export_html` warms place details, stop photos and day static maps concurrently (paid scope only) before the serial render. The `/trip/export.pdf` and `/trip/export/email` routes run this work via `asyncio.to_thread` |
 | `src/tripplanner/flight_recorder.py`, `flight_callbacks.py`, `flight_http.py`, `flight_middleware.py`, `diagnostic_retention.py` | Opt-in via the central `TRIPPLANNER_FLIGHT_RECORDER` environment flag (code default off; on in the local profile only, verbose off in every profile); bounded private diagnostic metadata and failure excerpts; asynchronous 25-event batches, 180-day retention (local spool and Cosmos `flight_recorder` TTL), 500 MiB local spool cap checked at most once a minute, and integrity-checked legacy/batch export; successful model/tool/workspace payloads are omitted by default |
@@ -158,7 +156,7 @@ resets the active path; `map_view.py` builds legs separately for each segment.
 | `src/tripplanner/operations_usage_report.py` | Local dashboard last-good snapshots: bounded memory/disk, atomic persistence, background refresh after expiry, database/range/user isolation, strict failure preservation, freshness metadata and compact rendered-only interaction drilldowns; hosted reporting keeps its synchronous query behavior |
 | `src/tripplanner/provider_usage.py`, `usage_attribution.py`, `interaction_telemetry.py` | Content-free provider/model ledger and interaction timeline; one bounded hosted document per attributed interaction retains ordered semantic events, aggregated low-level counts, attempted-call detail, unit-counted cache rollups, new-trip/update classification, and request, trip, audit, automation, and background attribution while measured calls/tokens stay distinct from versioned catalog cost estimates, cache savings, and unknown-price calls. Each interaction also emits one operational flow summary; local summaries may name a bounded set of Places cache/provider decisions, while hosted ledgers and summaries remain content-free. Local development additionally writes one fail-open study artifact under `TRIPPLANNER_HOME/trip-telemetry/interactions/`; hosted environments never write it |
 | `src/tripplanner/error_analysis.py` | Local and canary failure classification and reports |
-| `src/tripplanner/critics.py` | Deterministic quality checks |
+| `src/tripplanner/tools/finalize_critic.py`, `src/tripplanner/hallucination_critic.py` | Deterministic heads-up checks on a finalized trip; telemetry-only check of reply claims against tool evidence |
 | `src/tripplanner/providers/` | Normalized travel provider clients, capability registry, TTL/fallback runtime, and non-secret readiness status |
 | `src/tripplanner/tools/` | LangChain tools and stable agent/provider boundaries |
 | `scripts/mac/` | macOS `.command` launchers mirroring Windows root, user, sandbox, canary, and production entry points |
@@ -411,18 +409,22 @@ Cosmos containers have explicit ownership:
 
 | Container | Stores |
 | --- | --- |
+| `users` | Per-user documents: `active_trip` pointer, `preferences` (including About Me), `chat_{trip_id}` transcripts (`chat__general` before a trip exists), `chat_operations` replay records, `external_operations` idempotency ledger for outbound email, and `usage_{YYYYMM}` counters |
 | `trips` | Persisted trip documents and revisions |
-| `conversations` | Assistant conversation state |
-| `events` | Durable trip events and delivery metadata |
+| `documents` | Traveller document fields; never a file |
+| `shared_trips` | Share-link trip snapshots at a shared partition |
 | `trip_feedback` | Append-only trip feedback submissions; one document per submission |
-| `about_me` | Preference profiles |
-| `email_exports` | Idempotent export records |
-| `guest_credentials` | Guest capability records |
 | `public_demo_runs` | Immutable regional public-demo artifacts and the shared `_public` active manifest |
 | `places_cache` | Google Places details, shared across users at partition `_shared` |
 | `trip_costs` | Cost ledger, partitioned by environment: the one `_windows_v1` document admission serialises on, plus one cost document per trip |
 | `tool_cache` | Results of read-only tools, shared unless the tool is user-specific |
 | `provider_usage` | Immutable content-free provider/model interaction batches, partitioned by environment with a 90-day TTL; nested call entries preserve provider, operation, model/SKU, tokens, estimated cost, cache hits/savings, and failures, while allowlisted ordered telemetry events preserve flow and reduce hosted writes to normally one per interaction. Indexes only `occurred_at`, `environment` and `interaction_id` (nothing queries the nested values), and Cosmos writes go through a background writer so a throttled write never holds the request; `provider_usage.flush` drains it at shutdown |
+| `flight_recorder` | Opt-in diagnostic event batches, 180-day TTL |
+| `audit_events` | Restricted audit records, 90-day TTL |
+| `product_events` | Product analytics events, 90-day TTL |
+| `alert_events` | Operational alert records |
+
+Guest credentials are signed tokens and are not stored in a container.
 
 Canary and production databases are isolated within the shared Cosmos account.
 Local emulator data is also isolated and must never be reset automatically. Data
