@@ -152,6 +152,39 @@ function Start-TargetApp {
         "--url", "$(Get-TargetAppUrl $App)/start?api-version=2025-01-01") "start $($App.appName)"
 }
 
+function Add-TargetDomains {
+    param([Parameter(Mandatory)]$App)
+    # Azure issues a managed certificate only for a hostname already on an app, and the domain
+    # deployment creates the certificates first. Attach the names while the source still serves,
+    # reusing any issued certificate so HTTPS works as soon as DNS moves.
+    $url = Get-TargetAppUrl $App
+    $environmentId = Invoke-CheckedCommand "az" @("rest", "--method", "get", "--url", "$url`?api-version=2025-01-01",
+        "--query", "properties.managedEnvironmentId", "--output", "tsv") "read target environment" -Capture
+    $certificates = @(Get-AzureJson -Description "list target certificates" -Arguments @("rest", "--method", "get",
+        "--url", "https://management.azure.com$environmentId/managedCertificates?api-version=2025-01-01",
+        "--query", "value[?properties.provisioningState=='Succeeded'].{id:id,name:properties.subjectName}"))
+    $domains = @(foreach ($name in @($azure.dns.apex, $azure.dns.www)) {
+        $certificate = $certificates | Where-Object { $_.name -eq $name } | Select-Object -First 1
+        if ($certificate) { @{ name = $name; bindingType = "SniEnabled"; certificateId = $certificate.id } }
+        else { @{ name = $name; bindingType = "Disabled" } }
+    })
+    Invoke-CheckedCommand "az" @("containerapp", "update", "--subscription", $target.subscriptionId,
+        "--resource-group", $App.resourceGroup, "--name", $App.appName, "--output", "none",
+        "--set-env-vars", "OAUTH_REDIRECT_BASE=https://$($azure.dns.apex)/api") "set production callback"
+    $body = @{ properties = @{ configuration = @{ ingress = @{ customDomains = $domains } } } } | ConvertTo-Json -Depth 8 -Compress
+    Invoke-CheckedCommand "az" @("rest", "--method", "patch", "--url", "$url`?api-version=2025-01-01",
+        "--headers", "Content-Type=application/json", "--body", $body, "--output", "none") "attach production domains"
+    foreach ($attempt in 1..24) {
+        $state = Get-AzureJson -Description "read attached domains" -Arguments @("rest", "--method", "get",
+            "--url", "$url`?api-version=2025-01-01",
+            "--query", "{state:properties.provisioningState,names:properties.configuration.ingress.customDomains[].name}")
+        if ($state.state -eq "Failed") { throw "Azure could not attach the production domains." }
+        if ($state.state -eq "Succeeded" -and @($domains.name | Where-Object { $_ -notin @($state.names) }).Count -eq 0) { return }
+        Start-Sleep -Seconds 5
+    }
+    throw "Timed out attaching the production domains."
+}
+
 function Stop-SourceServing {
     $allowedResourceGroups = @($source.resourceGroups)
     $apps = @(Get-AzureJson -Description "list source apps" -Arguments @(
@@ -390,6 +423,8 @@ switch ($Phase) {
         Assert-ConfiguredValue "azure.dns.cutoverHook" $azure.dns.cutoverHook
         if (-not (Test-Path $azure.dns.cutoverHook)) { throw "DNS cutover hook not found: $($azure.dns.cutoverHook)" }
         if ($WhatIfPreference) { Write-Host "Would freeze source serving, take the final backup, copy data, change DNS, and bind domains."; break }
+        $prod = Get-Content (Join-Path $EvidenceDirectory "target-prod.json") -Raw | ConvertFrom-Json
+        Add-TargetDomains $prod
         Stop-SourceServing
         $backupDirectory = Join-Path $EvidenceDirectory "final-prod-backup"
         $backupArgs = @(
@@ -408,12 +443,11 @@ switch ($Phase) {
             cosmosResourceGroup = $source.cosmosResourceGroup
             cosmosAccount = $source.cosmosAccount
         }))) { Invoke-CosmosCopy -Database $database }
-        $prod = Get-Content (Join-Path $EvidenceDirectory "target-prod.json") -Raw | ConvertFrom-Json
+        Start-TargetApp $prod
         & $azure.dns.cutoverHook -TargetHostname ([uri]$prod.url).Host -Apex $azure.dns.apex -Www $azure.dns.www
         if ($LASTEXITCODE -ne 0) { throw "DNS cutover hook failed." }
         & (Join-Path $PSScriptRoot "Deploy-TargetEnvironment.ps1") `
             -ConfigPath $ConfigPath -Environment prod -EvidenceDirectory $EvidenceDirectory -BindDomains
-        Start-TargetApp $prod
         & (Join-Path $repoRoot "infra/smoke-hosted.ps1") -Environment production `
             -BaseUrl $prod.url -BrowserBaseUrl "https://$($azure.dns.apex)" `
             -ExpectedOAuthCallback "https://$($azure.dns.apex)/api/auth/callback/google"

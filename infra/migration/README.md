@@ -274,7 +274,9 @@ repeat a partially completed DNS/data transition.
   setting the source app has.
 - **DNS:** `azure/Wait-ManualDnsCutover.ps1` is the cutover hook for hand-edited
   DNS. It prints the Namecheap records and waits for both names to resolve to
-  the target. Add the `asuid` TXT records in advance, and lower the TTL.
+  the target. The cutover first attaches both domains to the target app, before
+  stopping the source, because Azure issues certificates only for attached names.
+  Add the `asuid` TXT records in advance, and lower the TTL.
 
 As of 2026-12-31, both inventories are complete. Target provisioning, data copy
 and traffic cutover are not yet run.

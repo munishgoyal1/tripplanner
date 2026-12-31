@@ -95,12 +95,30 @@ $senderDomain = Invoke-CheckedCommand -Executable "az" -Capture -Description "re
 $env:AZURE_COMMUNICATION_CONNECTION_STRING = $connectionString
 $env:AZURE_COMMUNICATION_EMAIL_SENDER = "DoNotReply@$senderDomain"
 
+# An environment accepts one managed certificate per hostname, so keep the name of one it already has.
+$certificateNames = @{
+    $azure.dns.apex = $target.apexManagedCertificateName
+    $azure.dns.www = $target.wwwManagedCertificateName
+}
+if ($BindDomains -and $Environment -eq "prod") {
+    $certificateRaw = Invoke-CheckedCommand -Executable "az" -Capture -Description "read target certificates" -Arguments @(
+        "resource", "list", "--subscription", $target.subscriptionId, "--resource-group", $resourceGroup,
+        "--resource-type", "Microsoft.App/managedEnvironments/managedCertificates", "--query", "[].id", "--output", "tsv"
+    )
+    foreach ($id in @($certificateRaw -split "\s+" | Where-Object { $_ })) {
+        $subject = Invoke-CheckedCommand -Executable "az" -Capture -Description "read certificate hostname" -Arguments @(
+            "rest", "--method", "get", "--url", "https://management.azure.com$id`?api-version=2025-01-01",
+            "--query", "properties.subjectName", "--output", "tsv"
+        )
+        if ($certificateNames.ContainsKey([string]$subject)) { $certificateNames[[string]$subject] = ($id -split "/")[-1] }
+    }
+}
 $domainParameters = if ($BindDomains -and $Environment -eq "prod") {
     @(
         "apexCustomDomain=$($azure.dns.apex)",
-        "apexManagedCertificateName=$($target.apexManagedCertificateName)",
+        "apexManagedCertificateName=$($certificateNames[$azure.dns.apex])",
         "wwwCustomDomain=$($azure.dns.www)",
-        "wwwManagedCertificateName=$($target.wwwManagedCertificateName)"
+        "wwwManagedCertificateName=$($certificateNames[$azure.dns.www])"
     )
 } else {
     @(
