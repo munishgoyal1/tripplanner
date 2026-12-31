@@ -61,9 +61,6 @@ g() { gcloud "$@" --account="$account"; }
 # Any Maps Platform service, including ones the app never enabled itself.
 maps_pattern='^(places|places-backend|maps-.*|maps[a-z]*|routes|routeoptimization|static-maps-backend|street-view-image-backend|streetviewpublish|directions-backend|distance-matrix-backend|elevation-backend|geocoding-backend|geolocation|timezone-backend|roads|tile|addressvalidation|aerialview|airquality|areainsights|mapmanagement|placewidgets|pollen|solar|weather)\.googleapis\.com$'
 
-maps_services() {
-  g services list --enabled --project="$1" --format='value(config.name)' | grep -E "$maps_pattern"
-}
 billing_on() { g billing projects describe "$1" --format='value(billingEnabled)'; }
 keys() { g services api-keys list --project="$1" --format='value(name)'; }
 
@@ -78,15 +75,21 @@ fi
 extra="${extra:-}"
 
 if [ "$stop" = 0 ]; then
+  unread=0
   for project in $projects; do
     echo "$project"
-    echo "  billing on: $(billing_on "$project" 2>/dev/null || echo unknown)"
-    echo "  Maps services on: $(maps_services "$project" 2>/dev/null | tr '\n' ' ')"
-    echo "  API keys: $(keys "$project" 2>/dev/null | grep -c .)"
+    # Google leaves the field out when billing is off, so an empty answer means off.
+    if value="$(billing_on "$project")"; then echo "  billing on: ${value:-False}"
+    else echo "  billing on: COULD NOT READ"; unread=1; fi
+    if value="$(g services list --enabled --project="$project" --format='value(config.name)')"; then
+      echo "  Maps services on: $(printf '%s\n' "$value" | grep -E "$maps_pattern" | tr '\n' ' ')"
+    else echo "  Maps services on: COULD NOT READ"; unread=1; fi
+    if value="$(keys "$project")"; then echo "  API keys: $(printf '%s\n' "$value" | grep -c .)"
+    else echo "  API keys: COULD NOT READ"; unread=1; fi
   done
   for project in $extra; do echo "$project (billing would be unlinked)"; done
   echo "Nothing was changed. Run again with --stop to stop everything above."
-  exit 0
+  exit "$unread"
 fi
 
 if [ "$yes" = 0 ]; then
@@ -138,7 +141,7 @@ for project in $projects $extra; do
 done
 if [ "$failed" = 1 ]; then
   echo "NOT FULLY STOPPED. Close the billing account by hand:" >&2
-  echo "  https://console.cloud.google.com/billing/$billing/manage" >&2
+  echo "  https://console.cloud.google.com/billing" >&2
   exit 1
 fi
 echo "Stopped. Billing is confirmed off on every project above."

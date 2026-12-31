@@ -64,6 +64,13 @@ def test_default_run_changes_nothing(run) -> None:
     assert calls and _changes(calls) == []
 
 
+def test_preview_says_so_when_google_refuses_a_lookup(run) -> None:
+    result, _ = run(fail_on="api-keys list")
+    assert result.returncode == 1
+    assert "API keys: COULD NOT READ" in result.stdout
+    assert "API keys: 0" not in result.stdout
+
+
 def test_stop_needs_the_typed_word(run) -> None:
     result, calls = run("--stop", stdin="yes\n")
     assert result.returncode == 1
