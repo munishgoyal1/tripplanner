@@ -2611,3 +2611,12 @@ a manual operator action rather than an automatic deployment permission expansio
   test site's logs. A refused call has `status="ok"` because the transport worked,
   and `_should_log_event` drops successful `outbound_call` events. Events with an
   `error_reason` now pass that filter and print it.
+
+## 2026-12-31 - An unused response field can still leak a server key
+
+- `/destination/overview` returned `map_url`, an embed link containing the
+  unrestricted server Google key. The page had stopped rendering it, but every
+  visitor still received it. The field is gone, and a test asserts that the
+  overview never contains the key.
+- Removing the field does not make an exposed key safe. Replace the server keys
+  after the release that removes it.

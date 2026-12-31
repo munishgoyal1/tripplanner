@@ -12,7 +12,6 @@ from __future__ import annotations
 import re
 from difflib import SequenceMatcher
 from typing import Any
-from urllib.parse import quote
 
 from tripplanner.hotel_research import normalize_hotel_locality
 from tripplanner.web import places_cache
@@ -57,36 +56,6 @@ _LOCATION_NOISE = frozenset({
     "and", "arrival", "day", "departure", "excursion", "from", "hotel", "nearby",
     "return", "the", "trip", "with",
 })
-
-
-def build_map_url(destination: str, highlights: list[str] | None = None) -> str:
-    """Return a Google Maps Embed iframe URL for ``destination``.
-
-    Returns an empty string when ``GOOGLE_PLACES_API_KEY`` is not configured —
-    the frontend simply hides the map in that case. Uses the Embed API "place"
-    mode keyed on a free-text query (destination + first highlight) which
-    needs no Place IDs and works for any city/country string.
-    """
-    destination = (destination or "").strip()
-    if not destination:
-        return ""
-    try:
-        from tripplanner.config import get_settings
-
-        key = get_settings().google_places_api_key
-    except Exception:
-        key = ""
-    if not key:
-        return ""
-    query = destination
-    if highlights:
-        first = next((h for h in highlights if h), "")
-        if first:
-            query = f"{first}, {destination}"
-    return (
-        "https://www.google.com/maps/embed/v1/place"
-        f"?key={quote(key, safe='')}&q={quote(query, safe='')}"
-    )
 
 
 # Day-pin palette — distinct, reasonably color-blind-safe hues, cycled per day.

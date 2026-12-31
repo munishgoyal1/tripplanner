@@ -1,12 +1,14 @@
-"""Tests for the destination map URL builder."""
+"""Tests for the destination overview payload."""
 
 from __future__ import annotations
+
+import json
 
 import pytest
 
 from tripplanner import places_budget
 from tripplanner.web import trip_view
-from tripplanner.web.trip_view import build_destination_overview, build_map_url
+from tripplanner.web.trip_view import build_destination_overview
 
 
 def _patch_key(monkeypatch, value: str) -> None:
@@ -37,36 +39,12 @@ def no_key(monkeypatch):
     config.get_settings.cache_clear()
 
 
-def test_map_url_empty_when_no_destination(configured_key) -> None:
-    assert build_map_url("") == ""
-
-
-def test_map_url_empty_when_no_key(no_key) -> None:
-    assert build_map_url("Paris") == ""
-
-
-def test_map_url_uses_destination(configured_key) -> None:
-    url = build_map_url("Paris, France")
-    assert url.startswith("https://www.google.com/maps/embed/v1/place")
-    assert "key=fake-test-key" in url
-    assert "Paris%2C%20France" in url
-
-
-def test_map_url_prepends_highlight(configured_key) -> None:
-    url = build_map_url("Paris", ["Eiffel Tower"])
-    assert "Eiffel%20Tower%2C%20Paris" in url
-
-
-def test_map_url_url_encodes_special_chars(configured_key) -> None:
-    url = build_map_url("S\u00e3o Paulo")
-    assert "S%C3%A3o%20Paulo" in url
-
-
-def test_overview_includes_map_url_field(no_key) -> None:
-    # Even with no key configured, the field exists in the response shape.
+def test_overview_never_exposes_the_server_key(monkeypatch, configured_key) -> None:
+    monkeypatch.setattr(
+        trip_view, "_overview_places", lambda _destination: ([{"name": "Louvre"}], [], [], "")
+    )
     out = build_destination_overview("Paris", include_news=False)
-    assert "map_url" in out
-    assert out["map_url"] == ""
+    assert configured_key not in json.dumps(out)
 
 
 def test_overview_places_branch_keeps_request_budget(monkeypatch, no_key) -> None:
