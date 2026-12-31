@@ -9,6 +9,7 @@ import { filterMapView, type ItineraryFilter } from "../lib/itineraryFilters";
 import { focusedDayForPin, focusNameForPin, pinMatchesFocus } from "./map/focusMatching";
 import { mapPinFromGooglePlace, optionsForStopDay } from "./map/googlePlaceCandidate";
 import { loadGoogleMaps } from "./map/googleMapsLoader";
+import { fetchPlaceById, findPlaceByText, useStopSuggestions } from "./map/googlePlacesLookup";
 import { clearMapOverlays, synchronizeMapOverlays } from "./map/overlaySync";
 import {
   capCircuitZoom,
@@ -148,10 +149,7 @@ function MapPanel({ filters = [], reloadToken = 0, tripId = null, seed = null, s
   const stopInputRef = useRef<HTMLInputElement>(null);
   const onPinFocusRef = useRef(onPinFocus);
   const mapRef = useRef<any>(null);
-  const autocompleteRef = useRef<any>(null);
-  const autocompleteListenerRef = useRef<any>(null);
   const mapClickListenerRef = useRef<any>(null);
-  const placesServiceRef = useRef<any>(null);
   const circuitZoomTimerRef = useRef<number | null>(null);
   const overlaysRef = useRef<any[]>([]); // markers + polylines to clear on redraw
   const pinMarkersRef = useRef<PinMarkerEntry[]>([]);
@@ -222,34 +220,32 @@ function MapPanel({ filters = [], reloadToken = 0, tripId = null, seed = null, s
     []
   );
 
+  const getMap = useCallback(() => mapRef.current, []);
+  const {
+    suggestions,
+    search: searchSuggestions,
+    pick: pickSuggestion,
+    clear: clearSuggestions,
+  } = useStopSuggestions(getMap, populateStopFromGooglePlace);
+
   // Preview a place that isn't one of the trip's pins (a guide/discovery click)
   // as a candidate marker, so not-in-trip items surface on the map exactly like
   // in-trip selections do. Looks the place up via Places, biased to the trip area.
   const previewPlaceOnMap = useCallback(
     (name: string, bias?: { lat: number; lng: number } | null) => {
-      const service = placesServiceRef.current;
-      const map = mapRef.current;
       const google = window.google;
-      if (!service || !map || !google?.maps?.places) return;
+      if (!mapRef.current || !google?.maps?.places?.Place) return;
       const requested = name.trim().toLowerCase();
-      service.findPlaceFromQuery(
-        {
-          query: name,
-          fields: ["place_id", "name", "types", "geometry", "formatted_address", "rating", "photos"],
-          ...(bias ? { locationBias: bias } : {}),
-        },
-        (results: any[], status: string) => {
-          if (status !== google.maps.places.PlacesServiceStatus.OK || !results?.length) return;
-          // Ignore a stale response if focus moved on while we were fetching.
-          if (focusRef.current.name?.trim().toLowerCase() !== requested) return;
-          const candidate = mapPinFromGooglePlace(results[0]);
-          if (!candidate) return;
-          setContextScope(null);
-          setCandidatePin(candidate);
-          setSelectedPin(candidate);
-          pendingFocusRef.current = candidate;
-        }
-      );
+      void findPlaceByText(google, name, bias).then((place) => {
+        // Ignore a stale response if focus moved on while we were fetching.
+        if (focusRef.current.name?.trim().toLowerCase() !== requested) return;
+        const candidate = place && mapPinFromGooglePlace(place);
+        if (!candidate) return;
+        setContextScope(null);
+        setCandidatePin(candidate);
+        setSelectedPin(candidate);
+        pendingFocusRef.current = candidate;
+      });
     },
     []
   );
@@ -341,34 +337,13 @@ function MapPanel({ filters = [], reloadToken = 0, tripId = null, seed = null, s
           fullscreenControl: true,
           clickableIcons: true,
         });
-        if (stopInputRef.current && google.maps.places?.Autocomplete) {
-          const autocomplete = new google.maps.places.Autocomplete(stopInputRef.current, {
-            fields: ["place_id", "name", "types", "geometry", "formatted_address", "rating", "photos"],
-            strictBounds: false,
-          });
-          autocomplete.bindTo("bounds", mapRef.current);
-          autocompleteRef.current = autocomplete;
-          autocompleteListenerRef.current = autocomplete.addListener("place_changed", () => {
-            populateStopFromGooglePlace(autocomplete.getPlace());
-          });
-        }
-        if (google.maps.places?.PlacesService) {
-          const placesService = new google.maps.places.PlacesService(mapRef.current);
-          placesServiceRef.current = placesService;
+        if (google.maps.places?.Place) {
           mapClickListenerRef.current = mapRef.current.addListener("click", (event: any) => {
             if (!event.placeId) return;
             event.stop?.();
-            placesService.getDetails(
-              {
-                placeId: event.placeId,
-                fields: ["place_id", "name", "types", "geometry", "formatted_address", "rating", "photos"],
-              },
-              (place: any, status: string) => {
-                if (status === google.maps.places.PlacesServiceStatus.OK) {
-                  populateStopFromGooglePlace(place);
-                }
-              }
-            );
+            void fetchPlaceById(google, event.placeId).then((place) => {
+              if (place && mapRef.current) populateStopFromGooglePlace(place);
+            });
           });
         }
         setMapReady(true);
@@ -389,11 +364,7 @@ function MapPanel({ filters = [], reloadToken = 0, tripId = null, seed = null, s
   // orphaned, detached node (which renders blank).
   useEffect(() => {
     return () => {
-      autocompleteListenerRef.current?.remove();
-      autocompleteRef.current?.unbindAll?.();
       mapClickListenerRef.current?.remove();
-      autocompleteListenerRef.current = null;
-      autocompleteRef.current = null;
       mapClickListenerRef.current = null;
       if (circuitZoomTimerRef.current !== null) {
         window.clearTimeout(circuitZoomTimerRef.current);
@@ -573,6 +544,7 @@ function MapPanel({ filters = [], reloadToken = 0, tripId = null, seed = null, s
   const handleAddStop = async () => {
     const name = newStopName.trim();
     if (!name) return;
+    clearSuggestions();
     setAddingStop(true);
     try {
       const added = await onSelect?.(
@@ -591,6 +563,7 @@ function MapPanel({ filters = [], reloadToken = 0, tripId = null, seed = null, s
   };
 
   const clearComposer = () => {
+    clearSuggestions();
     setNewStopName("");
     setNewStopKind("");
     setStopKindAutoFilled(false);
@@ -914,6 +887,7 @@ function MapPanel({ filters = [], reloadToken = 0, tripId = null, seed = null, s
                   value={newStopName}
                   onChange={(event) => {
                     setNewStopName(event.target.value);
+                    searchSuggestions(event.target.value);
                     if (stopKindAutoFilled) {
                       setNewStopKind("");
                       setStopKindAutoFilled(false);
@@ -921,11 +895,31 @@ function MapPanel({ filters = [], reloadToken = 0, tripId = null, seed = null, s
                   }}
                   onKeyDown={(event) => {
                     if (event.key === "Enter") void handleAddStop();
+                    if (event.key === "Escape") clearSuggestions();
                   }}
+                  autoComplete="off"
                   className="w-full rounded-full border border-border bg-sand py-1.5 pl-8 pr-8 text-xs text-ink placeholder:text-muted focus:border-clay focus:outline-none focus:ring-2 focus:ring-clay/15"
                   placeholder="Search a place, or tap one on the map…"
                   title="Search Google Maps places near the current map view"
                 />
+                {suggestions.length > 0 && (
+                  <div className="absolute bottom-full left-0 z-20 mb-1 w-full min-w-[16rem] overflow-hidden rounded-xl border border-border bg-paper shadow-lg">
+                    <ul aria-label="Place suggestions">
+                      {suggestions.map((suggestion) => (
+                        <li key={suggestion.id}>
+                          <button
+                            type="button"
+                            onClick={() => void pickSuggestion(suggestion)}
+                            className="w-full truncate px-3 py-2 text-left text-xs text-ink hover:bg-sand focus:bg-sand focus:outline-none"
+                          >
+                            {suggestion.text}
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                    <p className="border-t border-border px-3 py-1 text-[10px] text-slate-500" translate="no">Google Maps</p>
+                  </div>
+                )}
                 {newStopName && (
                   <button
                     type="button"

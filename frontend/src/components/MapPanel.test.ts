@@ -343,15 +343,6 @@ describe("map stop selection", () => {
             isEmpty: () => points.length === 0,
           };
         }),
-        places: {
-          Autocomplete: vi.fn(function () {
-            return {
-              addListener: vi.fn(() => ({ remove: vi.fn() })),
-              bindTo: vi.fn(),
-              unbindAll: vi.fn(),
-            };
-          }),
-        },
       },
     };
     fetchMapsConfigMock.mockResolvedValue({ enabled: true, key: "test-key" });
@@ -557,13 +548,13 @@ describe("map stop selection", () => {
   });
 
   it("builds an inspectable candidate only from real Google geometry", () => {
-    expect(mapPinFromGooglePlace({ name: "Britto's", types: ["restaurant"] })).toBeNull();
+    expect(mapPinFromGooglePlace({ displayName: "Britto's", types: ["restaurant"] })).toBeNull();
     expect(mapPinFromGooglePlace({
-      place_id: "britto-1",
-      name: "Britto's",
+      id: "britto-1",
+      displayName: "Britto's",
       types: ["restaurant"],
-      geometry: { location: { lat: () => 15.56, lng: () => 73.75 } },
-      formatted_address: "Baga, Goa",
+      location: { lat: () => 15.56, lng: () => 73.75 },
+      formattedAddress: "Baga, Goa",
       rating: 4.3,
     })).toMatchObject({
       id: "candidate:britto-1",
@@ -794,15 +785,6 @@ describe("map stop selection", () => {
             isEmpty: () => points.length === 0,
           };
         }),
-        places: {
-          Autocomplete: vi.fn(function () {
-            return {
-              addListener: vi.fn(() => ({ remove: vi.fn() })),
-              bindTo: vi.fn(),
-              unbindAll: vi.fn(),
-            };
-          }),
-        },
       },
     };
     fetchMapsConfigMock.mockResolvedValue({ enabled: true, key: "test-key" });
@@ -905,15 +887,6 @@ describe("map stop selection", () => {
             isEmpty: () => points.length === 0,
           };
         }),
-        places: {
-          Autocomplete: vi.fn(function () {
-            return {
-              addListener: vi.fn(() => ({ remove: vi.fn() })),
-              bindTo: vi.fn(),
-              unbindAll: vi.fn(),
-            };
-          }),
-        },
       },
     };
     fetchMapsConfigMock.mockResolvedValue({ enabled: true, key: "test-key" });
@@ -1152,15 +1125,6 @@ describe("map stop selection", () => {
             isEmpty: () => points.length === 0,
           };
         }),
-        places: {
-          Autocomplete: vi.fn(function () {
-            return {
-              addListener: vi.fn(() => ({ remove: vi.fn() })),
-              bindTo: vi.fn(),
-              unbindAll: vi.fn(),
-            };
-          }),
-        },
       },
     };
     fetchMapsConfigMock.mockResolvedValue({ enabled: true, key: "test-key" });
@@ -1426,24 +1390,29 @@ describe("map stop selection", () => {
   });
 
   it("chooses Best day or an explicit day from a new Google place tile", async () => {
-    let placeChanged: (() => void) | undefined;
     const googlePlace = {
-      place_id: "dudhsagar-1",
-      name: "Dudhsagar Falls",
+      id: "dudhsagar-1",
+      displayName: "Dudhsagar Falls",
       types: ["tourist_attraction"],
-      geometry: { location: { lat: () => 15.3144, lng: () => 74.3143 } },
-      formatted_address: "Sonauli, Goa",
+      location: { lat: () => 15.3144, lng: () => 74.3143 },
+      formattedAddress: "Sonauli, Goa",
       rating: 4.6,
+      fetchFields: vi.fn().mockResolvedValue({}),
     };
-    const autocomplete = {
-      bindTo: vi.fn(),
-      getPlace: vi.fn(() => googlePlace),
-      addListener: vi.fn((_event: string, callback: () => void) => {
-        placeChanged = callback;
-        return { remove: vi.fn() };
-      }),
-      unbindAll: vi.fn(),
-    };
+    const fetchAutocompleteSuggestions = vi.fn()
+      .mockRejectedValueOnce(new Error("quota exceeded"))
+      .mockResolvedValue({
+        suggestions: [
+          { placePrediction: null },
+          {
+            placePrediction: {
+              placeId: "dudhsagar-1",
+              text: { toString: () => "Dudhsagar Falls, Sonauli, Goa" },
+              toPlace: () => googlePlace,
+            },
+          },
+        ],
+      });
     const map = {
       addListener: vi.fn(() => ({ remove: vi.fn() })),
       fitBounds: vi.fn(),
@@ -1458,7 +1427,11 @@ describe("map stop selection", () => {
         Size: vi.fn(function () {}),
         Point: vi.fn(function () {}),
         LatLngBounds: vi.fn(function () { return { extend: vi.fn(), isEmpty: vi.fn(() => false) }; }),
-        places: { Autocomplete: vi.fn(function () { return autocomplete; }) },
+        places: {
+          Place: vi.fn(),
+          AutocompleteSessionToken: vi.fn(function () {}),
+          AutocompleteSuggestion: { fetchAutocompleteSuggestions },
+        },
       },
     };
     fetchMapsConfigMock.mockResolvedValue({ enabled: true, key: "test-key" });
@@ -1479,8 +1452,17 @@ describe("map stop selection", () => {
     const onSelect = vi.fn().mockResolvedValue(true);
     const rendered = render(createElement(MapPanel, { onSelect }));
 
-    await waitFor(() => expect(placeChanged).toBeTypeOf("function"));
-    act(() => placeChanged?.());
+    const search = await screen.findByPlaceholderText(/Search a place/);
+    await waitFor(() => expect(map.addListener).toHaveBeenCalledWith("click", expect.any(Function)));
+    fireEvent.change(search, { target: { value: "Du" } });
+    fireEvent.change(search, { target: { value: "Dudh" } });
+    // A refused lookup (daily limit reached) leaves the typed name usable.
+    await waitFor(() => expect(fetchAutocompleteSuggestions).toHaveBeenCalledTimes(1));
+    expect(search).toHaveValue("Dudh");
+    expect(screen.queryByRole("list", { name: "Place suggestions" })).toBeNull();
+
+    fireEvent.change(search, { target: { value: "Dudhsagar" } });
+    fireEvent.click(await screen.findByRole("button", { name: "Dudhsagar Falls, Sonauli, Goa" }));
 
     const stopType = await screen.findByRole("combobox", { name: "Stop type (optional)" });
     expect(stopType).toHaveValue("attraction");
@@ -1496,6 +1478,65 @@ describe("map stop selection", () => {
       "attraction",
       "Dudhsagar Falls",
       { day: 2 },
+    ));
+    rendered.unmount();
+    delete window.google;
+  });
+
+  it("looks up tapped and focused places through the new Places API", async () => {
+    const found = {
+      id: "fort-1",
+      displayName: "Aguada Fort",
+      types: ["tourist_attraction"],
+      location: { lat: 15.49, lng: 73.77 },
+      formattedAddress: "Candolim, Goa",
+      fetchFields: vi.fn().mockResolvedValue({}),
+    };
+    const searchByText = vi.fn().mockResolvedValue({ places: [found] });
+    const Place: any = vi.fn(function () { return found; });
+    Place.searchByText = searchByText;
+    let click: ((event: any) => void) | undefined;
+    const map = {
+      addListener: vi.fn((_event: string, callback: (event: any) => void) => {
+        click = callback;
+        return { remove: vi.fn() };
+      }),
+      fitBounds: vi.fn(),
+      panTo: vi.fn(),
+      setZoom: vi.fn(),
+    };
+    window.google = {
+      maps: {
+        Map: vi.fn(function () { return map; }),
+        Marker: vi.fn(function () { return { addListener: vi.fn(), setMap: vi.fn(), setIcon: vi.fn(), setZIndex: vi.fn() }; }),
+        Polyline: vi.fn(function () { return { setMap: vi.fn() }; }),
+        Size: vi.fn(function () {}),
+        Point: vi.fn(function () {}),
+        LatLngBounds: vi.fn(function () { return { extend: vi.fn(), isEmpty: vi.fn(() => false) }; }),
+        places: { Place },
+      },
+    };
+    fetchMapsConfigMock.mockResolvedValue({ enabled: true, key: "test-key" });
+    fetchMapViewMock.mockResolvedValue({
+      enabled: true,
+      destination: "Goa",
+      center: { lat: 15.3, lng: 74.1 },
+      pins: [],
+      days: [],
+      available_days: [],
+      unscheduled_pin_ids: [],
+      airport: null,
+      empty_message: "",
+    });
+    const rendered = render(createElement(MapPanel, {}));
+    await waitFor(() => expect(click).toBeTypeOf("function"));
+    await act(async () => click?.({ placeId: "fort-1", stop: vi.fn() }));
+    expect(Place).toHaveBeenCalledWith({ id: "fort-1" });
+    expect(screen.getByPlaceholderText(/Search a place/)).toHaveValue("Aguada Fort");
+
+    rendered.rerender(createElement(MapPanel, { focusName: "Aguada Fort", focusToken: 1 }));
+    await waitFor(() => expect(searchByText).toHaveBeenCalledWith(
+      expect.objectContaining({ textQuery: "Aguada Fort", maxResultCount: 1 }),
     ));
     rendered.unmount();
     delete window.google;

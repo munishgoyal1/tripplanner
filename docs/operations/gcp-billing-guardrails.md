@@ -55,6 +55,27 @@ every older amount and sizing rule in this document where they differ.
 - **Not covered:** quotas limit requests, not prices. Google can change a free cap,
   so recheck the price list when it announces a change.
 
+## Emergency kill switch
+
+`infra/gcp/google-kill-switch.sh` stops Google spending in one command. It needs
+only bash, `gcloud` and `python3`, so it runs on the owner's Mac without PowerShell.
+
+```bash
+./infra/gcp/google-kill-switch.sh          # show what would stop; changes nothing
+./infra/gcp/google-kill-switch.sh --stop   # stop it; asks you to type STOP
+```
+
+For every project in `infra/billing-guardrails.json`, it unlinks billing first, then
+switches off all Maps and Places services and deletes the API keys. It never deletes
+a project. `--whole-billing-account` also unlinks billing from every other project on
+the same billing account. It exits with an error, and links the page for closing the
+account by hand, unless every project is confirmed unlinked. Google can still bill
+usage from before the stop.
+
+To recover, relink billing, re-enable the services, reapply and verify the quotas,
+and then create new keys. A deleted key can be restored for 30 days with
+`gcloud services api-keys undelete`.
+
 ## What a budget does and does not do
 
 A Cloud Billing budget **only sends notifications**. Nothing in Google Cloud
