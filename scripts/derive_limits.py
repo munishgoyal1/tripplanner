@@ -327,14 +327,17 @@ def derive_cloud_budgets(guardrails: dict[str, Any], model: dict[str, Any]) -> l
     changes: list[str] = []
     for cloud, cloud_share in (("gcp", share), ("azure", 1.0 - share)):
         total = 0
-        # Google must cost nothing, so its budgets only detect a failed cap.
-        free_only = int(model["googleFreeTier"]["budgetInr"]) if cloud == "gcp" else None
         for environment in guardrails[cloud]["environments"]:
             name = environment["name"]
-            monthly = (
-                int(monthly_ceiling_inr(name) * cloud_share) if free_only is None else free_only
-            )
-            daily = int(daily_ceiling_inr(name) * cloud_share) if free_only is None else free_only
+            if cloud == "gcp":
+                # Google must cost nothing, so its budgets only detect a failed cap.
+                monthly = daily = round(
+                    float(model["googleFreeTier"]["budgetInr"])
+                    * float(model["freePoolShare"][name])
+                )
+            else:
+                monthly = int(monthly_ceiling_inr(name) * cloud_share)
+                daily = int(daily_ceiling_inr(name) * cloud_share)
             if environment.get("budget") != monthly:
                 changes.append(
                     f"{cloud} budget [{name}]: {environment.get('budget')} -> {monthly}"
@@ -348,8 +351,6 @@ def derive_cloud_budgets(guardrails: dict[str, Any], model: dict[str, Any]) -> l
             total += monthly
         # The account-wide alert is only meaningful if it equals what the
         # environments can collectively spend.
-        if free_only is not None:
-            total = free_only
         global_budget = guardrails[cloud]["globalBudget"]
         if global_budget.get("amount") != total:
             changes.append(
