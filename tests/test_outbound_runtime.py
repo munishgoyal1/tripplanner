@@ -373,3 +373,15 @@ def test_client_errors_from_other_hosts_do_not_open_the_circuit(monkeypatch):
     for _ in range(6):
         http_client.get("https://example.test/item")
     assert not http_client.circuit_open("example.test")
+
+
+def test_google_refusal_reason_reaches_the_console_log():
+    from tripplanner import observability
+
+    fields = {"provider": "google", "operation": "text_search", "status": "ok",
+              "http_status": 403, "error_reason": "PERMISSION_DENIED,BILLING_DISABLED"}
+    assert observability._should_log_event("outbound_call", fields)
+    assert "http=403 reason=PERMISSION_DENIED,BILLING_DISABLED" in (
+        observability._human_event_message("outbound_call", fields)
+    )
+    assert not observability._should_log_event("outbound_call", {**fields, "error_reason": ""})

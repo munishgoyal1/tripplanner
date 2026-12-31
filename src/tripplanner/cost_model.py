@@ -28,9 +28,7 @@ _MODEL_PATH = _REPO_ROOT / "config" / "cost-model.json"
 # would price every call at nothing and defeat the ceiling it feeds.
 _FALLBACK: dict[str, Any] = {
     "fx": {"inrPerUsd": 88.0},
-    "freePoolsPerMonth": {},
-    "freePoolShare": {"local": 0.5, "canary": 0.15, "prod": 0.35},
-    "quotaSizing": {"googleShareOfDailyCeiling": 0.5, "dailyHeadroom": 1.5,
+    "quotaSizing": {"googleShareOfDailyCeiling": 0.5,
                     "burstPerMinuteFloor": {}},
     "anomaly": {"ratioToMedian": 3.0, "absoluteFloorInr": 150.0, "minSamplesForMedian": 5},
     "reservation": {
@@ -86,27 +84,6 @@ def usd_to_inr(amount_usd: float | None) -> float:
 
 def environment() -> str:
     return os.getenv("TRIPPLANNER_ENVIRONMENT", "local").strip().lower() or "local"
-
-
-def free_pool_per_month(sku: str) -> int:
-    """Account-wide free monthly allowance for ``provider:sku_class``, 0 if none."""
-    try:
-        return int(load().get("freePoolsPerMonth", {}).get(sku, 0) or 0)
-    except (TypeError, ValueError):
-        return 0
-
-
-def free_pool_share(env: str | None = None) -> float:
-    shares = load().get("freePoolShare", {})
-    try:
-        return float(shares.get(env or environment(), 0.0) or 0.0)
-    except (TypeError, ValueError):
-        return 0.0
-
-
-def environment_free_pool(sku: str, env: str | None = None) -> int:
-    """This environment's reserved slice of a pooled monthly allowance."""
-    return int(free_pool_per_month(sku) * free_pool_share(env))
 
 
 def anomaly_settings() -> dict[str, Any]:

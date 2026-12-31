@@ -89,28 +89,27 @@ def test_free_pool_shares_do_not_oversubscribe_the_account():
     assert total <= 1.0, f"free pool shares sum to {total}"
 
 
-def test_quotas_sit_above_what_the_daily_budget_can_buy():
-    """The INR ceiling must refuse before a quota rejects.
+def test_a_full_month_at_every_daily_quota_stays_inside_googles_free_caps():
+    """OWNER POLICY: Google Maps Platform must never produce a bill.
 
-    A quota that binds first would throttle a legitimately complex trip for
-    reasons unrelated to money -- the failure mode the call-counting limits had.
-    Its job is to stop a compromised key, so it sits above the budget.
+    Caps are pooled per billing account, so the environments are summed. Every
+    daily quota the config applies must be covered, or an API could bill unbounded.
     """
-    derive = _derive_module()
-    model = cost_model.load()
+    policy = cost_model.load()["googleFreeTier"]
     guardrails = json.loads((ROOT / "infra" / "billing-guardrails.json").read_text("utf-8"))
-    by_key = {(row["service"], row["quotaId"]): row for row in guardrails["gcp"]["quotas"]}
-
-    for (service, quota_id), sku in derive.QUOTA_SKU.items():
-        unit_usd = derive.GOOGLE_PLACES_USD_PER_REQUEST[sku]
-        for environment in ENVIRONMENTS:
-            budget_inr = derive.daily_ceiling_inr(environment) * float(
-                model["quotaSizing"]["googleShareOfDailyCeiling"]
-            )
-            affordable = int(budget_inr / (unit_usd * cost_model.inr_per_usd()))
-            assert by_key[(service, quota_id)][environment] >= affordable, (
-                f"{service}/{quota_id} [{environment}] rejects before the budget does"
-            )
+    daily = {
+        f"{row['service']}/{row['quotaId']}": row
+        for row in guardrails["gcp"]["quotas"]
+        if "PerDay" in row["quotaId"]
+    }
+    blocked = set(policy["blockedDailyQuotas"])
+    assert set(daily) == set(policy["monthlyCaps"]) | blocked
+    for key, row in daily.items():
+        if key in blocked:
+            assert all(row[environment] == 0 for environment in ENVIRONMENTS), key
+            continue
+        month = 31 * sum(row[environment] for environment in ENVIRONMENTS)
+        assert 0 < month <= policy["monthlyCaps"][key]["global"], f"{key} can bill"
 
 
 # --- Unit discipline ---------------------------------------------------------

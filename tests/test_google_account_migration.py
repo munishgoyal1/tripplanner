@@ -78,7 +78,6 @@ def test_google_cutover_preserves_projects_and_reapplies_guardrails() -> None:
     assert '"projects", "delete"' not in script
     assert '"--format=json(name,displayName)"' in guardrails
     assert '$_.displayName -eq $DisplayName' in guardrails
-    assert '$quota.PSObject.Properties["preferenceId"]' in guardrails
     assert '"--calendar-period=month",\n        "--quiet"' in guardrails
 
 
@@ -110,8 +109,7 @@ def test_google_operator_identity_is_configured_separately_from_azure() -> None:
         encoding="utf-8"
     )
 
-    assert guardrails["gcp"]["operatorAccount"] == "munishgoyal@aitripplanner.co"
-    assert guardrails["gcp"]["billingAccount"] == "01CEBE-1C217F-A8F9D5"
+    assert guardrails["gcp"]["operatorAccount"] == "munishgoyal1@gmail.com"
     assert guardrails["azure"]["operatorAccount"] == "munishgoyal@aitripplanner.co"
     assert guardrails["azure"]["subscriptionId"] == "9fe3951c-d440-4d09-91f1-cb47e02f04c3"
     assert guardrails["azure"]["tenantId"] == "73dae932-6537-41dd-a995-a2f0254cd9e2"

@@ -8,7 +8,7 @@ from tripplanner.concurrency import run_parallel
 from tripplanner.config import get_settings
 from tripplanner.web import places_cache
 from tripplanner.web.gallery import _MAX_GALLERY_ITEMS
-from tripplanner.web.map_pins import _MAX_OVERVIEW_ATTRACTIONS, build_map_url
+from tripplanner.web.map_pins import _MAX_OVERVIEW_ATTRACTIONS
 from tripplanner.web.place_guide import _MAX_REVIEWS_PER_ITEM
 
 _MAX_NEWS_ITEMS = 4
@@ -38,7 +38,6 @@ def build_destination_overview(
             "key_attractions": [],
             "reviews": [],
             "news": [],
-            "map_url": "",
         }
 
     # Places and news share nothing, so the overview costs the slower of the two
@@ -67,7 +66,6 @@ def build_destination_overview(
         "key_attractions": key_attractions,
         "reviews": reviews[:_MAX_REVIEWS_PER_ITEM * 3],
         "news": news,
-        "map_url": build_map_url(destination, [a["name"] for a in key_attractions[:5]]),
     }
 
 

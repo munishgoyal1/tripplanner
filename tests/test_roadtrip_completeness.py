@@ -303,3 +303,11 @@ def test_obsolete_alternative_leg_is_not_restored_over_chosen_route():
     }]}]}
     assert _restore_undeclared_legs(before, after, set()) == []
     assert len(after["day_wise_itinerary"][0]["stops"]) == 1
+
+
+def test_saved_reply_leads_with_the_saved_trip_and_keeps_its_gaps():
+    plan = {"day_wise_itinerary": [{"day": 1, "stops": [{"name": "Hawa Mahal"}]}]}
+    reply = saved_itinerary_reply(plan, ["No concrete hotel."])
+    assert reply.startswith("Your trip is saved, but I couldn't finish every step")
+    assert "Hawa Mahal" in reply and "- No concrete hotel." in reply
+    assert "Planning has stopped" in saved_itinerary_reply({}, [])

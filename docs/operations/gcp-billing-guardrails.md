@@ -35,6 +35,47 @@ troubleshoot what the script automates.
 Quota applies never loosen an existing lower preference by default. Pass
 `-AllowQuotaIncreases` only for a deliberate capacity increase.
 
+## Owner policy: never pay for Google Maps
+
+Set 2026-12-31. Google calls may fail; they may not produce a bill. This replaces
+every older amount and sizing rule in this document where they differ.
+
+- **Hard control:** each daily quota is `floor(monthly free cap x environment share
+  / 31)`. The caps are in `googleFreeTier` in `config/cost-model.json`, pooled over
+  the billing account and set to the most expensive SKU the quota can bill as.
+  Google rejects calls above a quota before they are billed.
+- **Backstop:** a budget of about 100 INR a month. Free usage reports as zero, so any spend means a
+  cap failed. When armed, the shutoff unlinks billing, but hours late.
+- **Region:** the caps use the global price list. India caps are seven times larger
+  but need Indian billing and a large majority of usage in India. Switch
+  `pricingRegion` to `india` only after a billing report shows `(India)` SKUs.
+- **Order for a new billing link:** apply and verify all quotas while the projects
+  are unlinked, then link billing. No other project on that billing account may
+  use these APIs, because the free caps are shared.
+- **Not covered:** quotas limit requests, not prices. Google can change a free cap,
+  so recheck the price list when it announces a change.
+
+## Emergency kill switch
+
+`infra/gcp/google-kill-switch.sh` stops Google spending in one command. It needs
+only bash, `gcloud` and `python3`, so it runs on the owner's Mac without PowerShell.
+
+```bash
+./infra/gcp/google-kill-switch.sh          # show what would stop; changes nothing
+./infra/gcp/google-kill-switch.sh --stop   # stop it; asks you to type STOP
+```
+
+For every project in `infra/billing-guardrails.json`, it unlinks billing first, then
+switches off all Maps and Places services and deletes the API keys. It never deletes
+a project. `--whole-billing-account` also unlinks billing from every other project on
+the same billing account. It exits with an error, and links the page for closing the
+account by hand, unless every project is confirmed unlinked. Google can still bill
+usage from before the stop.
+
+To recover, relink billing, re-enable the services, reapply and verify the quotas,
+and then create new keys. A deleted key can be restored for 30 days with
+`gcloud services api-keys undelete`.
+
 ## What a budget does and does not do
 
 A Cloud Billing budget **only sends notifications**. Nothing in Google Cloud
@@ -94,24 +135,21 @@ prevents a stale failed delivery from surviving across a disarm/re-arm cycle.
 
 ## Current arrangement
 
-Billing account `01AD51-0D422D-41459D`, currency **INR**.
+New projects under the owner's Gmail account, created 2026-12-31. The billing
+account is not created yet, so `gcp.billingAccount` is `PENDING` and the apply script
+refuses to run. The earlier `aitripplanner-*` projects are unbilled and kept as they
+were; they still hold the Google sign-in OAuth clients.
 
 | Environment | Project ID | Number |
 | --- | --- | --- |
-| local | `aitripplanner-local` | 462807288215 |
-| canary | `aitripplanner-canary` | 776481421915 |
-| prod | `project-8fc6cc28-590c-4f8b-987` | 153809333272 |
-| ops tooling | `aitripplanner-ops` | 266614639212 |
+| local | `aitripplanner2-local` | 76023871092 |
+| canary | `aitripplanner2-canary` | 715387024288 |
+| prod | `aitripplanner2-prod` | 173560654017 |
+| ops tooling | `aitripplanner2-ops` | 658669416206 |
 
 Budget tooling lives in the separate `ops` project so its own cost does not
-distort a per-environment number.
-
-| Budget | Amount | Scope | Thresholds |
-| --- | --- | --- | --- |
-| `tripplanner-local-2000inr` | 24,000 INR | local project | 50 / 80 / 100% |
-| `tripplanner-canary-2000inr` | 600 INR | canary project | 50 / 80 / 100% |
-| `tripplanner-prod-2000inr` | 1,800 INR | prod project | 50 / 80 / 100% |
-| `tripplanner-global-8000inr` | 26,400 INR | whole billing account | 50 / 80 / 90 / 100% → Pub/Sub |
+distort a per-environment number. Each environment has a 33 INR monthly budget and
+the billing account one of 99 INR (`tripplanner-global-never-pay`).
 
 Cloud Billing budgets are monthly; the global amount is always the exact sum of
 the three per-environment amounts, so the account-wide alert stays meaningful
@@ -235,7 +273,7 @@ Budget amounts must use the billing account's own currency. Confirm it with
 ```bash
 for pair in local:<num> canary:<num> prod:<num>; do
   gcloud billing budgets create --billing-account="$BA" \
-    --display-name="tripplanner-${pair%%:*}-2000inr" \
+    --display-name="tripplanner-${pair%%:*}-never-pay" \
     --budget-amount=2000INR \
     --calendar-period=month \
     --filter-projects="projects/${pair##*:}" \
@@ -254,7 +292,7 @@ alerts email the billing account admins with no extra configuration.
 gcloud pubsub topics create billing-shutoff --project="$OPS_PROJECT"
 
 gcloud billing budgets create --billing-account="$BA" \
-  --display-name="tripplanner-global-8000inr" \
+  --display-name="tripplanner-global-never-pay" \
   --budget-amount=8000INR \
   --calendar-period=month \
   --threshold-rule=percent=0.5,basis=current-spend \
@@ -287,7 +325,7 @@ gcloud functions deploy billing-shutoff --gen2 --runtime=python312 \
   --region=asia-south1 --source=infra/gcp/billing-shutoff \
   --entry-point=shutoff --trigger-topic=billing-shutoff \
   --service-account="$SA" \
-  --set-env-vars="BILLING_ACCOUNT=$BA,GUARDED_BUDGET=tripplanner-global-8000inr" \
+  --set-env-vars="BILLING_ACCOUNT=$BA,GUARDED_BUDGET=tripplanner-global-never-pay" \
   --project="$OPS_PROJECT"
 ```
 
@@ -311,7 +349,7 @@ gcloud quotas preferences create --project=<project> \
   --service=places.googleapis.com \
   --quota-id=SearchTextRequestPerDayPerProject \
   --preferred-value=<n> \
-  --preference-id=tp-searchtextrequestperdayperproject \
+  --preference-id=places-searchtextrequestperdayperproject \
   --allow-high-percentage-quota-decrease \
   --allow-quota-decrease-below-usage
 ```
@@ -331,11 +369,8 @@ python scripts/derive_limits.py
 
 Two sizing rules, deliberately different:
 
-- **Daily quotas are cost-derived**, sized as this environment's slice of the
-  pooled free monthly allowance *plus* what the daily INR ceiling can buy beyond
-  it. They sit **above** the budget on purpose: the ceiling must refuse first, so
-  a quota never throttles a legitimately complex trip. A quota's job is to stop a
-  compromised key or a runaway loop, not to manage spend.
+- **Daily quotas come only from Google's free caps** (see the owner policy above).
+  They bind before the INR ceiling, and refused calls are the accepted outcome.
 - **Per-minute quotas are not cost-derived.** They exist so `places_cache._pace`
   can self-pace under the same ceiling Google enforces without tripping the
   provider circuit breaker. Sizing them for cost is what produced the 40-60 second
@@ -347,26 +382,29 @@ low so a leaked key cannot spend the cloud allowance through an unused operation
 
 | Quota | local | canary | prod |
 | --- | --- | --- | --- |
-| `SearchTextRequestPerDayPerProject` | 849 | 441 | 674 |
-| `SearchTextRequestPerMinutePerProject` | 60 | 60 | 60 |
-| `GetPlaceRequestPerDayPerProject` | 456 | 375 | 421 |
+| `SearchTextRequestPerDayPerProject` | 8 | 3 | 20 |
+| `SearchTextRequestPerMinutePerProject` | 90 | 60 | 60 |
+| `GetPlaceRequestPerDayPerProject` | 8 | 3 | 20 |
 | `GetPlaceRequestPerMinutePerProject` | 40 | 40 | 40 |
-| `SearchNearbyRequestPerDayPerProject` | 10 | 2 | 3 |
+| `SearchNearbyRequestPerDayPerProject` | 8 | 3 | 20 |
 | `SearchNearbyRequestPerMinutePerProject` | 10 | 10 | 10 |
-| `AutocompletePlacesRequestPerDayPerProject` | 60 | 5 | 20 |
+| `AutocompletePlacesRequestPerDayPerProject` | 80 | 32 | 209 |
 | `AutocompletePlacesRequestPerMinutePerProject` | 20 | 20 | 20 |
-| `GetPhotoMediaRequestPerDayPerProject` | 1,217 | 1,217 | 1,217 |
-| `GetPhotoMediaRequestPerMinutePerProject` | 60 | 60 | 60 |
-| `BillableDefaultPerDayPerProject` (Places JavaScript) | 400 | 20 | 50 |
-| `BillableDefaultPerMinutePerProject` (Places JavaScript) | 60 | 60 | 60 |
-| `ComputeRoutesRequestsPerDay` | 200 | 20 | 50 |
+| `GetPhotoMediaRequestPerDayPerProject` | 8 | 3 | 20 |
+| `GetPhotoMediaRequestPerMinutePerProject` | 120 | 60 | 60 |
+| `ComputeRoutesRequestsPerDay` | 40 | 16 | 104 |
 | `ComputeRoutesRequestsPerMinutePerProject` | 60 | 60 | 60 |
-| `ComputeRouteMatrixCellsPerDay` | 1,000 | 100 | 250 |
+| `ComputeRouteMatrixCellsPerDay` | 40 | 16 | 104 |
 | `ComputeRouteMatrixCellsPerMinutePerProject` | 240 | 240 | 240 |
-| `BillableDefaultPerDayPerProject` (Static Maps) | 200 | 20 | 50 |
+| `BillableDefaultPerDayPerProject` (Static Maps, signed) | 40 | 16 | 104 |
+| `BillableUnsignedbucketPerDayPerProject` (Static Maps, unsigned) | 40 | 16 | 104 |
 | `BillableDefaultPerMinutePerProject` (Static Maps) | 60 | 60 | 60 |
-| `BillableDefaultPerDayPerProject` (Maps JavaScript) | 500 | 50 | 100 |
+| `BillableDefaultPerDayPerProject` (Maps JavaScript) | 40 | 16 | 104 |
 | `BillableDefaultPerMinutePerProject` (Maps JavaScript) | 90 | 90 | 90 |
+
+Request types the app never makes are set to 0 a day (`blockedDailyQuotas` in the
+cost model). Google adds such types to services already in use, some with no daily
+limit, so list all quotas again after linking billing.
 
 `requiredServices` must equal the union of `browserServices` and
 `serverServices`. The release contract requires every callable service to have
@@ -450,14 +488,11 @@ That gate is the actual 2026-08-27 fix and is unchanged.
 Agent discovery results still seed the structured UI cache, routine metadata
 omits `editorialSummary`, and unfocused views never fetch reviews.
 
-**The agent's Text Search calls are Pro tier, not Essentials.** Its field masks
-request `rating`, `userRatingCount`, `priceLevel` and `websiteUri`
-([`tools/google_places.py`](../../src/tripplanner/tools/google_places.py)), any of
-which promotes the call past Essentials — `http_client.google_operation` classifies
-them correctly. In practice these calls are still free because Text Search Pro
-carries a 35,000/month allowance pooled across the billing account, and
-`config/cost-model.json` reserves a share of that pool per environment. Once a
-share is exhausted the SKU bills at list price and the INR ceiling absorbs it.
+**The agent's Text Search calls are Enterprise tier.** Its field masks request
+`rating`, `userRatingCount`, `priceLevel` and `websiteUri`, which Google lists as
+Enterprise fields. Earlier versions of this document called them Pro and assumed a
+35,000 free allowance; the global Enterprise cap is 1,000 a month. The in-app
+estimate in `http_client.google_operation` still labels them Pro.
 
 ### Spend ceiling
 

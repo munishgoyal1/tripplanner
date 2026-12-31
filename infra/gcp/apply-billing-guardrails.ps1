@@ -77,6 +77,9 @@ $placesService = "places.googleapis.com"
 $topicPath = "projects/$ops/topics/$($gcp.shutoffTopic)"
 $sa = "$($gcp.shutoffServiceAccount)@$ops.iam.gserviceaccount.com"
 
+if ($billingAccount -notmatch '^[0-9A-F]{6}-[0-9A-F]{6}-[0-9A-F]{6}$') {
+    throw "Set gcp.billingAccount in the guardrails config first; it is '$billingAccount'."
+}
 if ([bool]$gcp.shutoffEnabled -and -not $DeployShutoffFunction) {
     throw "An armed configuration requires -DeployShutoffFunction so stale events cannot survive."
 }
@@ -382,13 +385,8 @@ if (-not $SkipQuotas) {
         foreach ($quota in $gcp.quotas) {
             $value = $quota.($env.name)
             if ($null -eq $value) { continue }
-            $preferenceId = if (
-                $quota.PSObject.Properties["preferenceId"] -and $quota.preferenceId
-            ) {
-                [string]$quota.preferenceId
-            } else {
-                "tp-" + $quota.quotaId.ToLower().Replace("_", "")
-            }
+            # Services share quota ids, so the service is part of the preference id.
+            $preferenceId = "$($quota.service.Split('.')[0])-$($quota.quotaId)".ToLower()
 
             # Both --allow flags are required when tightening below Google's
             # defaults by more than ten percent or below current usage.

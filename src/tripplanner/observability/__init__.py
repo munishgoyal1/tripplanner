@@ -453,6 +453,9 @@ def _should_log_event(kind: str, fields: dict[str, Any]) -> bool:
         return True
     if kind == "cache_access" and fields.get("result") == "provider_unavailable":
         return True
+    # The transport succeeded, so status is "ok", but the provider refused the call.
+    if kind == "outbound_call" and fields.get("error_reason"):
+        return True
     if kind in _QUIET_SUCCESS_EVENTS:
         return False
     if kind == "provider_call":
@@ -615,7 +618,12 @@ def _human_event_message(kind: str, fields: dict[str, Any]) -> str:
     if kind == "outbound_call":
         provider = fields.get("provider") or fields.get("endpoint") or "provider"
         operation = fields.get("operation") or "request"
-        return f"API OUT {provider}.{operation} -> {status or 'complete'}{duration}"
+        refusal = (
+            f" http={fields.get('http_status')} reason={fields['error_reason']}"
+            if fields.get("error_reason")
+            else ""
+        )
+        return f"API OUT {provider}.{operation} -> {status or 'complete'}{duration}{refusal}"
     if kind == "llm_call":
         prompt_tokens = int(fields.get("prompt_tokens") or 0)
         completion_tokens = int(fields.get("completion_tokens") or 0)

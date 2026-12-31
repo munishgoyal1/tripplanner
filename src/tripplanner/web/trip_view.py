@@ -85,7 +85,6 @@ from tripplanner.web.map_pins import (  # noqa: F401
     _route_legs_for_day,
     _route_stats_for_day_coords,
     _trip_day_count,
-    build_map_url,
 )
 from tripplanner.web.place_guide import (  # noqa: F401
     _BROWSE_KINDS,

@@ -55,11 +55,18 @@ MAX_POST_RESEARCH_UPDATES = 1
 
 
 def saved_itinerary_reply(plan: dict, gaps: Sequence[str]) -> str:
-    lines = [
-        "Planning has stopped; no itinerary work is continuing in the background. "
-        "The requested repair is not confirmed complete. Here is the actual saved itinerary."
-    ]
     days = plan.get("day_wise_itinerary") or []
+    all_gaps = list(dict.fromkeys([*_day_count_gap(plan), *gaps]))
+    lines = [
+        (
+            "Your trip is saved, but I couldn't finish every step of this request. "
+            "Planning has ended; no itinerary work is continuing in the background."
+            + (" Open items are listed at the end." if all_gaps else "")
+            + " Here is the actual saved itinerary."
+        )
+        if days
+        else "Planning has stopped; no itinerary work is continuing in the background."
+    ]
     for day in sorted((row for row in days if isinstance(row, dict)),
                       key=lambda row: str(row.get("day", "")).zfill(3)):
         label = f"Day {day.get('day', '?')}"
@@ -75,7 +82,6 @@ def saved_itinerary_reply(plan: dict, gaps: Sequence[str]) -> str:
                 lines.append(f"- {time}{stop.get('name') or 'Unnamed stop'}{kind}")
     if not days:
         lines.append("\nNo day-by-day itinerary has been saved.")
-    all_gaps = list(dict.fromkeys([*_day_count_gap(plan), *gaps]))
     if all_gaps:
         lines.append("\n**Unresolved gaps**\n")
         lines.extend(f"- {gap}" for gap in all_gaps)
