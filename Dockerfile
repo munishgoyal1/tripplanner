@@ -33,11 +33,16 @@ ENV PYTHONUNBUFFERED=1 \
 
 WORKDIR /app
 
-# Resolve third-party dependencies from package metadata before copying the
+# Install third-party dependencies before copying the
 # application. Source-only edits can then reuse this expensive layer.
-COPY pyproject.toml ./
-COPY src/tripplanner/__init__.py src/tripplanner/__init__.py
-RUN PIP_INDEX_URL=${PYTHON_PACKAGE_INDEX} pip install --no-cache-dir "."
+# Versions come from uv.lock, the set the test suite runs against. Installing
+# from pyproject's lower bounds put whatever was newest that day in production.
+COPY pyproject.toml uv.lock ./
+RUN PIP_INDEX_URL=${PYTHON_PACKAGE_INDEX} pip install --no-cache-dir "uv==0.11.32" \
+    && uv export --frozen --no-dev --no-emit-project --quiet -o /tmp/requirements.txt \
+    && PIP_INDEX_URL=${PYTHON_PACKAGE_INDEX} pip install --no-cache-dir -r /tmp/requirements.txt \
+    && pip uninstall --yes uv \
+    && rm /tmp/requirements.txt
 
 COPY src/ src/
 COPY frontend/src/publicEntry/publicDemoRuns.json src/tripplanner/public_demo_runs.json
