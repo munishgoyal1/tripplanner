@@ -166,13 +166,15 @@ $oauthBase = if ($BindDomains -and $Environment -eq "prod") {
     "$($url.TrimEnd('/'))/api"
 }
 
-if (-not ($BindDomains -and $Environment -eq "prod")) {
-    Invoke-CheckedCommand -Executable "az" -Description "set target $Environment callback" -Arguments @(
-        "containerapp", "update", "--subscription", $target.subscriptionId,
-        "--resource-group", $resourceGroup, "--name", $appName,
-        "--set-env-vars", "OAUTH_REDIRECT_BASE=$oauthBase", "--output", "none"
-    )
-}
+# main.bicep does not set the runtime limits. Apply them after every deployment, including the
+# domain cutover, exactly as deploy-canary.ps1 and deploy-prod.ps1 do.
+$runtimeSettings = @(Get-RuntimeLimitEnvArgs -ConfigFile $profile) +
+    "TRIPPLANNER_FLIGHT_RECORDER=$env:TRIPPLANNER_FLIGHT_RECORDER"
+if (-not ($BindDomains -and $Environment -eq "prod")) { $runtimeSettings += "OAUTH_REDIRECT_BASE=$oauthBase" }
+Invoke-CheckedCommand -Executable "az" -Description "set target $Environment runtime settings" -Arguments (@(
+    "containerapp", "update", "--subscription", $target.subscriptionId,
+    "--resource-group", $resourceGroup, "--name", $appName, "--output", "none", "--set-env-vars"
+) + $runtimeSettings)
 
 $targetAppId = "/subscriptions/$($target.subscriptionId)/resourceGroups/$resourceGroup/providers/Microsoft.App/containerApps/$appName"
 $targetNames = @((Get-AppEnvironment $targetAppId).name)
