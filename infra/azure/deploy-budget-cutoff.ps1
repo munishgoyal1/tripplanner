@@ -88,8 +88,13 @@ try {
 }
 foreach ($group in $resourceGroups) {
     $scope = "/subscriptions/$subscriptionId/resourceGroups/$group"
-    az role assignment create --subscription $subscriptionId --assignee-object-id $accountResult.identity.principalId `
-        --assignee-principal-type ServicePrincipal --role $roleName --scope $scope --output none
+    # A role definition created moments ago can take a minute to become visible.
+    foreach ($attempt in 1..6) {
+        az role assignment create --subscription $subscriptionId --assignee-object-id $accountResult.identity.principalId `
+            --assignee-principal-type ServicePrincipal --role $roleName --scope $scope --output none
+        if ($LASTEXITCODE -eq 0 -or $attempt -eq 6) { break }
+        Start-Sleep -Seconds 15
+    }
     if ($LASTEXITCODE -ne 0) { throw "Cutoff role assignment failed for $group." }
 }
 
@@ -99,9 +104,35 @@ $profile = Connect-AzAccount -AccessToken $token `
     -AccountId $account.user -Tenant $tenantId -Subscription $subscriptionId
 $token = $null
 
-Import-AzAutomationRunbook -ResourceGroupName $resourceGroup -AutomationAccountName $automationAccount `
-    -Name $runbookName -Path (Join-Path $PSScriptRoot "budget-cutoff-runbook.ps1") `
-    -Type PowerShell72 -Published -Force -DefaultProfile $profile.Context | Out-Null
+# Upload through ARM: Az.Automation 1.13.0 stores the script as one JSON-encoded string, which
+# publishes a runbook with no parameters.
+$runbookUrl = "https://management.azure.com$accountId/runbooks/$runbookName"
+$runbookApi = "api-version=2023-11-01"
+$runbookFile = Join-Path $PSScriptRoot "budget-cutoff-runbook.ps1"
+$runbookBody = @{
+    location = $location
+    properties = @{ runbookType = "PowerShell72"; logVerbose = $false; logProgress = $false; draft = @{} }
+} | ConvertTo-Json -Depth 4 -Compress
+az rest --method put --url "$runbookUrl`?$runbookApi" --body $runbookBody `
+    --headers "Content-Type=application/json" --output none
+if ($LASTEXITCODE -ne 0) { throw "Cutoff runbook creation failed." }
+az rest --method put --url "$runbookUrl/draft/content?$runbookApi" --body "@$runbookFile" `
+    --headers "Content-Type=text/powershell" --output none
+if ($LASTEXITCODE -ne 0) { throw "Cutoff runbook upload failed." }
+az rest --method post --url "$runbookUrl/publish?$runbookApi" --output none
+if ($LASTEXITCODE -ne 0) { throw "Cutoff runbook publish failed." }
+$published = $false
+foreach ($attempt in 1..12) {
+    $runbook = az rest --method get --url "$runbookUrl`?$runbookApi" --output json | ConvertFrom-Json
+    if ($LASTEXITCODE -ne 0) { throw "Could not read the published cutoff runbook." }
+    $names = @($runbook.properties.parameters.PSObject.Properties.Name)
+    if ($runbook.properties.state -eq "Published" -and $names -contains "SubscriptionId" -and $names -contains "ResourceGroups") {
+        $published = $true
+        break
+    }
+    Start-Sleep -Seconds 5
+}
+if (-not $published) { throw "The cutoff runbook did not publish with its expected parameters." }
 Remove-AzAutomationWebhook -ResourceGroupName $resourceGroup -AutomationAccountName $automationAccount `
     -Name $webhookName -Confirm:$false -DefaultProfile $profile.Context -ErrorAction SilentlyContinue
 $webhook = New-AzAutomationWebhook -ResourceGroupName $resourceGroup -AutomationAccountName $automationAccount `
