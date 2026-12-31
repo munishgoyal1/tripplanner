@@ -13,6 +13,8 @@ or deployment policy.
   full-suite run on master and its checked-in known-failure baseline.
 - [`new-machine-setup.md`](new-machine-setup.md): one-click Windows/macOS toolchain,
   VS Code/Copilot configuration, sandboxes, and manual sign-ins.
+- [`architecture-diagrams.md`](architecture-diagrams.md): Mermaid diagrams of the
+  system, code, chat turn, agent loop, data flow and storage.
 - [`architecture-onboarding.md`](architecture-onboarding.md): guided system
   architecture, ownership map, data flows, invariants, and first-week reading plan.
 - [`parallel-agent-development.md`](parallel-agent-development.md): which lane to

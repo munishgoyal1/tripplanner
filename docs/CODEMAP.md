@@ -21,6 +21,9 @@ React web / Expo mobile / CLI
  local JSON or Azure Cosmos DB persistence
 ```
 
+See [architecture diagrams](development/architecture-diagrams.md) for the system, code,
+chat-turn, agent-loop, data and storage views.
+
 The project has one trip agent. Do not add router or personal-assistant agents.
 The Assistant builds the itinerary; Details and Map mutate the same persisted
 trip through shared API contracts.
@@ -411,18 +414,22 @@ Cosmos containers have explicit ownership:
 
 | Container | Stores |
 | --- | --- |
+| `users` | Per-user documents: `active_trip` pointer, `preferences` (including About Me), `chat_{trip_id}` transcripts (`chat__general` before a trip exists), `chat_operations` replay records, `external_operations` idempotency ledger for outbound email, and `usage_{YYYYMM}` counters |
 | `trips` | Persisted trip documents and revisions |
-| `conversations` | Assistant conversation state |
-| `events` | Durable trip events and delivery metadata |
+| `documents` | Traveller document fields; never a file |
+| `shared_trips` | Share-link trip snapshots at a shared partition |
 | `trip_feedback` | Append-only trip feedback submissions; one document per submission |
-| `about_me` | Preference profiles |
-| `email_exports` | Idempotent export records |
-| `guest_credentials` | Guest capability records |
 | `public_demo_runs` | Immutable regional public-demo artifacts and the shared `_public` active manifest |
 | `places_cache` | Google Places details, shared across users at partition `_shared` |
 | `trip_costs` | Cost ledger, partitioned by environment: the one `_windows_v1` document admission serialises on, plus one cost document per trip |
 | `tool_cache` | Results of read-only tools, shared unless the tool is user-specific |
 | `provider_usage` | Immutable content-free provider/model interaction batches, partitioned by environment with a 90-day TTL; nested call entries preserve provider, operation, model/SKU, tokens, estimated cost, cache hits/savings, and failures, while allowlisted ordered telemetry events preserve flow and reduce hosted writes to normally one per interaction. Indexes only `occurred_at`, `environment` and `interaction_id` (nothing queries the nested values), and Cosmos writes go through a background writer so a throttled write never holds the request; `provider_usage.flush` drains it at shutdown |
+| `flight_recorder` | Opt-in diagnostic event batches, 180-day TTL |
+| `audit_events` | Restricted audit records, 90-day TTL |
+| `product_events` | Product analytics events, 90-day TTL |
+| `alert_events` | Operational alert records |
+
+Guest credentials are signed tokens and are not stored in a container.
 
 Canary and production databases are isolated within the shared Cosmos account.
 Local emulator data is also isolated and must never be reset automatically. Data
