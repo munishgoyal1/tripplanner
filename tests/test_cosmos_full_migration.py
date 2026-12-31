@@ -212,3 +212,16 @@ def test_ttl_alignment_restates_the_existing_partition_key_version(version):
     copy._match_container_ttl(database, "alert_events", 60)
     assert calls[0]["partition_key"]["version"] == (version or 1)
     assert calls[0]["default_ttl"] == 60
+
+
+def test_repeat_copy_writes_only_changed_items(monkeypatch, tmp_path):
+    items = [{"id": str(n), "user_id": "u", "value": n, "_ts": 1900} for n in range(3)]
+    source = {"trips": Container(items, ttl=300)}
+    target = {"trips": Container([], ttl=300)}
+    src, dst = setup(monkeypatch, source, target)
+    copy.copy_all_containers(src, dst, target_backup_dir=tmp_path / "first")
+    assert target["trips"].writes == 3
+    source["trips"].items[1]["value"] = "changed"
+    copy.copy_all_containers(src, dst, target_backup_dir=tmp_path / "second")
+    assert target["trips"].writes == 4
+    assert {row["id"]: row["value"] for row in target["trips"].items}["1"] == "changed"

@@ -110,7 +110,7 @@ function Invoke-CosmosCopy {
         "--dst-subscription", $target.subscriptionId,
         "--dst-resource-group", $target.cosmosResourceGroup,
         "--dst-account", $target.cosmosAccount, "--dst-db", $Database,
-        "--all-containers", "--json"
+        "--all-containers", "--workers", "8", "--json"
     )
     foreach ($mapping in @(@("src", "SOURCE"), @("dst", "TARGET"))) {
         $directory = [Environment]::GetEnvironmentVariable("TRIPPLANNER_MIGRATION_$($mapping[1])_AZURE_CONFIG_DIR")

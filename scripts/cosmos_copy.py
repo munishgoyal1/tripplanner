@@ -124,6 +124,18 @@ def _equivalent_values(source: Any, target: Any) -> bool:
     return source == target
 
 
+def _items_match(source: tuple[Any, Any], target: tuple[Any, Any]) -> bool:
+    source_body, source_expiry = source
+    target_body, target_expiry = target
+    if isinstance(source_expiry, int) and isinstance(target_expiry, int):
+        expiry_changed = abs(source_expiry - target_expiry) > 5
+    elif source_expiry is None or target_expiry is None:
+        expiry_changed = False
+    else:
+        expiry_changed = source_expiry != target_expiry
+    return _equivalent_values(source_body, target_body) and not expiry_changed
+
+
 def copy_container(
     src_container: Any,
     dst_container: Any,
@@ -132,8 +144,18 @@ def copy_container(
     dry_run: bool = False,
     workers: int = 1,
     default_ttl: Any = _UNSET,
+    skip_matching: bool = False,
 ) -> int:
     items = _iter_all_items(src_container)
+    if skip_matching and not dry_run:
+        # Rerunning after a full copy then writes only the changes, which keeps a cutover short.
+        existing = _items_by_key(dst_container, container_name, default_ttl)
+        items = (
+            item
+            for item in items
+            if (current := existing.get(_item_key(item))) is None
+            or not _items_match(_verification_item(item, container_name, default_ttl), current)
+        )
     if dry_run or workers == 1:
         copied = 0
         for item in items:
@@ -177,15 +199,7 @@ def verify_container(
     extra = sorted(target.keys() - source.keys())
     mismatched = []
     for key in source.keys() & target.keys():
-        source_body, source_expiry = source[key]
-        target_body, target_expiry = target[key]
-        if isinstance(source_expiry, int) and isinstance(target_expiry, int):
-            expiry_changed = abs(source_expiry - target_expiry) > 5
-        elif source_expiry is None or target_expiry is None:
-            expiry_changed = False
-        else:
-            expiry_changed = source_expiry != target_expiry
-        if not _equivalent_values(source_body, target_body) or expiry_changed:
+        if not _items_match(source[key], target[key]):
             mismatched.append(key)
     mismatched.sort()
 
@@ -364,6 +378,7 @@ def copy_all_containers(
                 dry_run=dry_run,
                 workers=workers,
                 default_ttl=policies[name],
+                skip_matching=True,
             )
         if not dry_run:
             count = verify_container(
