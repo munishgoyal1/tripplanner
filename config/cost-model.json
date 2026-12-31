@@ -11,9 +11,18 @@
     "prod": 0.65
   },
   "googleFreeTier": {
-    "$comment": "OWNER POLICY (2026-12-31): never pay for Google Maps Platform. Every daily GCP quota is floor(monthly free cap x freePoolShare / 31), so even a full month at the limit in every environment stays inside the free cap, whatever the app or a leaked key does. Refused calls are acceptable; a bill is not. Caps are per billing account, so no other project on it may use these APIs. Each value is the cap of the most expensive SKU the quota can be billed as, because one quota counts all SKU tiers: ratings, prices, hours and websites make Text Search and Place Details Enterprise, traffic-aware routing makes Compute Routes Pro, and the legacy places-backend quota can bill Contact or Atmosphere data. Sources, checked 2026-12-31: developers.google.com/maps/billing-and-pricing/pricing and /pricing-india, and the Places data-fields page.",
+    "$comment": "OWNER POLICY (2026-12-31): never pay for Google Maps Platform. Every daily GCP quota is floor(monthly free cap x freePoolShare / 31), so even a full month at the limit in every environment stays inside the free cap, whatever the app or a leaked key does. Refused calls are acceptable; a bill is not. Caps are per billing account, so no other project on it may use these APIs. Each value is the cap of the most expensive SKU the quota can be billed as, because one quota counts all SKU tiers: ratings, prices, hours and websites make Text Search and Place Details Enterprise, traffic-aware routing makes Compute Routes Pro. Static Maps has separate signed and unsigned quotas on one 10,000 cap, so each gets half. blockedDailyQuotas are request types the app never makes; they are set to 0. Sources, checked 2026-12-31: developers.google.com/maps/billing-and-pricing/pricing and /pricing-india, and the Places data-fields page.",
     "pricingRegion": "global",
     "$pricingRegionComment": "Keep 'global' until a billing report shows SKUs named '(India)'. India caps are 7x larger but need an Indian billing account AND a large majority of usage in India, and Google can withdraw them.",
+    "blockedDailyQuotas": [
+      "places.googleapis.com/LookupMediaRequestPerDayPerProject",
+      "places.googleapis.com/LookupReviewPostsRequestPerDayPerProject",
+      "places.googleapis.com/LookupUserContentSummaryRequestPerDayPerProject",
+      "places.googleapis.com/SearchMediaRequestPerDayPerProject",
+      "places.googleapis.com/SearchReviewPostsRequestPerDayPerProject",
+      "maps-backend.googleapis.com/3DBillableDefaultPerDayPerProject",
+      "maps-backend.googleapis.com/MapsGroundingWidgetPerDayPerProject"
+    ],
     "monthlyCaps": {
       "places.googleapis.com/SearchTextRequestPerDayPerProject": {
         "global": 1000,
@@ -35,10 +44,6 @@
         "global": 10000,
         "india": 70000
       },
-      "places-backend.googleapis.com/BillableDefaultPerDayPerProject": {
-        "global": 1000,
-        "india": 7000
-      },
       "routes.googleapis.com/ComputeRoutesRequestsPerDay": {
         "global": 5000,
         "india": 35000
@@ -48,8 +53,12 @@
         "india": 35000
       },
       "static-maps-backend.googleapis.com/BillableDefaultPerDayPerProject": {
-        "global": 10000,
-        "india": 70000
+        "global": 5000,
+        "india": 35000
+      },
+      "static-maps-backend.googleapis.com/BillableUnsignedbucketPerDayPerProject": {
+        "global": 5000,
+        "india": 35000
       },
       "maps-backend.googleapis.com/BillableDefaultPerDayPerProject": {
         "global": 5000,
@@ -76,7 +85,6 @@
       },
       "places.googleapis.com/SearchNearbyRequestPerMinutePerProject": 10,
       "places.googleapis.com/AutocompletePlacesRequestPerMinutePerProject": 20,
-      "places-backend.googleapis.com/BillableDefaultPerMinutePerProject": 60,
       "routes.googleapis.com/ComputeRoutesRequestsPerMinutePerProject": 60,
       "routes.googleapis.com/ComputeRouteMatrixCellsPerMinutePerProject": 240,
       "static-maps-backend.googleapis.com/BillableDefaultPerMinutePerProject": 60,

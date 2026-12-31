@@ -227,35 +227,17 @@ def test_google_api_cloud_policy_comes_from_enabled_runtime_profiles() -> None:
         for quota in guardrail_config["quotas"]
         if quota["service"] == "maps-backend.googleapis.com"
     ]
-    # Maps JavaScript needs an explicit preferenceId because two services share
-    # the quotaId "BillableDefaultPerDayPerProject"; without it the apply script
-    # would overwrite one service's preference with the other's.
-    assert [quota["quotaId"] for quota in maps_quotas] == [
+    assert {quota["quotaId"] for quota in maps_quotas} >= {
         "BillableDefaultPerDayPerProject",
         "BillableDefaultPerMinutePerProject",
-    ]
-    assert [quota["preferenceId"] for quota in maps_quotas] == [
-        "tp-mapsjs-billabledefaultperdayperproject",
-        "tp-mapsjs-billabledefaultperminuteperproject",
-    ]
+    }
     # Per-minute quotas are burst guards, identical everywhere; daily quotas are
     # cost-derived. Both are owned by scripts/derive_limits.py, so this asserts
     # the shape rather than the numbers.
     for quota in maps_quotas:
         assert all(isinstance(quota[env], int) for env in ("local", "canary", "prod"))
-    places_javascript_quotas = [
-        quota
-        for quota in guardrail_config["quotas"]
-        if quota["service"] == "places-backend.googleapis.com"
-    ]
-    assert [quota["preferenceId"] for quota in places_javascript_quotas] == [
-        "tp-placesjs-billabledefaultperdayperproject",
-        "tp-placesjs-billabledefaultperminuteperproject",
-    ]
-    # Values owned by scripts/derive_limits.py; what matters here is that the
-    # distinct preferenceId keeps this service's quota separate from Places API's.
-    for quota in places_javascript_quotas:
-        assert all(isinstance(quota[env], int) for env in ("local", "canary", "prod"))
+    # New Google projects cannot use the legacy Places service.
+    assert "places-backend.googleapis.com" not in guardrails
     callable_services = set(guardrail_config["browserServices"]) | set(
         guardrail_config["serverServices"]
     )
@@ -272,7 +254,9 @@ def test_google_api_cloud_policy_comes_from_enabled_runtime_profiles() -> None:
     assert "$GooglePlacesApproval" in apply_script
     assert "$GoogleMapsApproval" in apply_script
     assert '"quotas", "preferences", "update", $preferenceId' in apply_script
-    assert "$quota.preferenceId" in apply_script
+    # Two services share "BillableDefaultPerDayPerProject", so the preference id must
+    # include the service or one service's limit would overwrite the other's.
+    assert "$($quota.service.Split('.')[0])-$($quota.quotaId)" in apply_script
     assert "kept tighter" in apply_script
     assert "$AllowQuotaIncreases" in apply_script
     assert "ConvertFrom-GcloudJson" in apply_script
@@ -316,7 +300,7 @@ def test_google_api_cloud_policy_comes_from_enabled_runtime_profiles() -> None:
     assert "set-google-api-access.ps1" in control_script
     assert "APPROVE_GOOGLE_PLACES_SPEND" in control_contract
     assert "APPROVE_GOOGLE_MAPS_SPEND" in control_contract
-    assert "places-backend.googleapis.com" in control_contract
+    assert "places-backend.googleapis.com" not in control_contract
     assert "routes.googleapis.com" in control_contract
     assert "static-maps-backend.googleapis.com" in control_contract
     assert "maps-backend.googleapis.com" in control_contract

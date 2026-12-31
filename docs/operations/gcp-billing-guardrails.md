@@ -135,24 +135,21 @@ prevents a stale failed delivery from surviving across a disarm/re-arm cycle.
 
 ## Current arrangement
 
-Billing account `01AD51-0D422D-41459D`, currency **INR**.
+New projects under the owner's Gmail account, created 2026-12-31. The billing
+account is not created yet, so `gcp.billingAccount` is `PENDING` and the apply script
+refuses to run. The earlier `aitripplanner-*` projects are unbilled and kept as they
+were; they still hold the Google sign-in OAuth clients.
 
 | Environment | Project ID | Number |
 | --- | --- | --- |
-| local | `aitripplanner-local` | 462807288215 |
-| canary | `aitripplanner-canary` | 776481421915 |
-| prod | `project-8fc6cc28-590c-4f8b-987` | 153809333272 |
-| ops tooling | `aitripplanner-ops` | 266614639212 |
+| local | `aitripplanner2-local` | 76023871092 |
+| canary | `aitripplanner2-canary` | 715387024288 |
+| prod | `aitripplanner2-prod` | 173560654017 |
+| ops tooling | `aitripplanner2-ops` | 658669416206 |
 
 Budget tooling lives in the separate `ops` project so its own cost does not
-distort a per-environment number.
-
-| Budget | Amount | Scope | Thresholds |
-| --- | --- | --- | --- |
-| `tripplanner-local-2000inr` | 24,000 INR | local project | 50 / 80 / 100% |
-| `tripplanner-canary-2000inr` | 600 INR | canary project | 50 / 80 / 100% |
-| `tripplanner-prod-2000inr` | 1,800 INR | prod project | 50 / 80 / 100% |
-| `tripplanner-global-8000inr` | 26,400 INR | whole billing account | 50 / 80 / 90 / 100% → Pub/Sub |
+distort a per-environment number. Each environment has a 33 INR monthly budget and
+the billing account one of 99 INR (`tripplanner-global-never-pay`).
 
 Cloud Billing budgets are monthly; the global amount is always the exact sum of
 the three per-environment amounts, so the account-wide alert stays meaningful
@@ -276,7 +273,7 @@ Budget amounts must use the billing account's own currency. Confirm it with
 ```bash
 for pair in local:<num> canary:<num> prod:<num>; do
   gcloud billing budgets create --billing-account="$BA" \
-    --display-name="tripplanner-${pair%%:*}-2000inr" \
+    --display-name="tripplanner-${pair%%:*}-never-pay" \
     --budget-amount=2000INR \
     --calendar-period=month \
     --filter-projects="projects/${pair##*:}" \
@@ -295,7 +292,7 @@ alerts email the billing account admins with no extra configuration.
 gcloud pubsub topics create billing-shutoff --project="$OPS_PROJECT"
 
 gcloud billing budgets create --billing-account="$BA" \
-  --display-name="tripplanner-global-8000inr" \
+  --display-name="tripplanner-global-never-pay" \
   --budget-amount=8000INR \
   --calendar-period=month \
   --threshold-rule=percent=0.5,basis=current-spend \
@@ -328,7 +325,7 @@ gcloud functions deploy billing-shutoff --gen2 --runtime=python312 \
   --region=asia-south1 --source=infra/gcp/billing-shutoff \
   --entry-point=shutoff --trigger-topic=billing-shutoff \
   --service-account="$SA" \
-  --set-env-vars="BILLING_ACCOUNT=$BA,GUARDED_BUDGET=tripplanner-global-8000inr" \
+  --set-env-vars="BILLING_ACCOUNT=$BA,GUARDED_BUDGET=tripplanner-global-never-pay" \
   --project="$OPS_PROJECT"
 ```
 
@@ -352,7 +349,7 @@ gcloud quotas preferences create --project=<project> \
   --service=places.googleapis.com \
   --quota-id=SearchTextRequestPerDayPerProject \
   --preferred-value=<n> \
-  --preference-id=tp-searchtextrequestperdayperproject \
+  --preference-id=places-searchtextrequestperdayperproject \
   --allow-high-percentage-quota-decrease \
   --allow-quota-decrease-below-usage
 ```
@@ -395,16 +392,19 @@ low so a leaked key cannot spend the cloud allowance through an unused operation
 | `AutocompletePlacesRequestPerMinutePerProject` | 20 | 20 | 20 |
 | `GetPhotoMediaRequestPerDayPerProject` | 8 | 3 | 20 |
 | `GetPhotoMediaRequestPerMinutePerProject` | 120 | 60 | 60 |
-| `BillableDefaultPerDayPerProject` (Places JavaScript) | 8 | 3 | 20 |
-| `BillableDefaultPerMinutePerProject` (Places JavaScript) | 60 | 60 | 60 |
 | `ComputeRoutesRequestsPerDay` | 40 | 16 | 104 |
 | `ComputeRoutesRequestsPerMinutePerProject` | 60 | 60 | 60 |
 | `ComputeRouteMatrixCellsPerDay` | 40 | 16 | 104 |
 | `ComputeRouteMatrixCellsPerMinutePerProject` | 240 | 240 | 240 |
-| `BillableDefaultPerDayPerProject` (Static Maps) | 80 | 32 | 209 |
+| `BillableDefaultPerDayPerProject` (Static Maps, signed) | 40 | 16 | 104 |
+| `BillableUnsignedbucketPerDayPerProject` (Static Maps, unsigned) | 40 | 16 | 104 |
 | `BillableDefaultPerMinutePerProject` (Static Maps) | 60 | 60 | 60 |
 | `BillableDefaultPerDayPerProject` (Maps JavaScript) | 40 | 16 | 104 |
 | `BillableDefaultPerMinutePerProject` (Maps JavaScript) | 90 | 90 | 90 |
+
+Request types the app never makes are set to 0 a day (`blockedDailyQuotas` in the
+cost model). Google adds such types to services already in use, some with no daily
+limit, so list all quotas again after linking billing.
 
 `requiredServices` must equal the union of `browserServices` and
 `serverServices`. The release contract requires every callable service to have

@@ -102,8 +102,12 @@ def test_a_full_month_at_every_daily_quota_stays_inside_googles_free_caps():
         for row in guardrails["gcp"]["quotas"]
         if "PerDay" in row["quotaId"]
     }
-    assert set(daily) == set(policy["monthlyCaps"])
+    blocked = set(policy["blockedDailyQuotas"])
+    assert set(daily) == set(policy["monthlyCaps"]) | blocked
     for key, row in daily.items():
+        if key in blocked:
+            assert all(row[environment] == 0 for environment in ENVIRONMENTS), key
+            continue
         month = 31 * sum(row[environment] for environment in ENVIRONMENTS)
         assert 0 < month <= policy["monthlyCaps"][key]["global"], f"{key} can bill"
 

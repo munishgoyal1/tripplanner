@@ -17,23 +17,23 @@
   },
   "gcp": {
     "$comment": "BILLING + REAL-TIME THROTTLING (cost), GCP side. operatorAccount/billingAccount/opsProject identify the account; environments[].budget* feed GCP Cloud Billing Budgets (infra/gcp/apply-billing-guardrails.ps1, notify-only); quotas[] below are the only layer that actually REJECTS calls in real time (gcloud quotas preferences); shutoff* configures the Pub/Sub-triggered billing-detach backstop (infra/gcp/billing-shutoff/main.py), currently disarmed via shutoffEnabled=false.",
-    "operatorAccount": "munishgoyal@aitripplanner.co",
-    "billingAccount": "01CEBE-1C217F-A8F9D5",
+    "operatorAccount": "munishgoyal1@gmail.com",
+    "billingAccount": "PENDING",
     "currency": "INR",
-    "opsProject": "aitripplanner-ops",
+    "opsProject": "aitripplanner2-ops",
     "shutoffTopic": "billing-shutoff",
     "shutoffRegion": "asia-south1",
     "shutoffServiceAccount": "billing-shutoff",
     "shutoffEnabled": false,
     "globalBudget": {
-      "name": "tripplanner-global-8000inr",
+      "name": "tripplanner-global-never-pay",
       "amount": 99
     },
     "environments": [
       {
         "name": "local",
-        "project": "aitripplanner-local",
-        "budgetName": "tripplanner-local-2000inr",
+        "project": "aitripplanner2-local",
+        "budgetName": "tripplanner-local-never-pay",
         "dailyBudget": 33,
         "budget": 33,
         "browserKey": "aitripplanner-local-browser",
@@ -42,8 +42,8 @@
       },
       {
         "name": "canary",
-        "project": "aitripplanner-canary",
-        "budgetName": "tripplanner-canary-2000inr",
+        "project": "aitripplanner2-canary",
+        "budgetName": "tripplanner-canary-never-pay",
         "dailyBudget": 33,
         "budget": 33,
         "browserKey": "aitripplanner-canary-browser",
@@ -55,8 +55,8 @@
       },
       {
         "name": "prod",
-        "project": "project-8fc6cc28-590c-4f8b-987",
-        "budgetName": "tripplanner-prod-2000inr",
+        "project": "aitripplanner2-prod",
+        "budgetName": "tripplanner-prod-never-pay",
         "dailyBudget": 33,
         "budget": 33,
         "browserKey": "aitripplanner-prod-browser",
@@ -70,15 +70,13 @@
     ],
     "requiredServices": [
       "places.googleapis.com",
-      "places-backend.googleapis.com",
       "routes.googleapis.com",
       "static-maps-backend.googleapis.com",
       "maps-backend.googleapis.com"
     ],
     "browserServices": [
       "maps-backend.googleapis.com",
-      "places.googleapis.com",
-      "places-backend.googleapis.com"
+      "places.googleapis.com"
     ],
     "serverServices": [
       "places.googleapis.com",
@@ -157,20 +155,39 @@
         "prod": 60
       },
       {
-        "service": "places-backend.googleapis.com",
-        "quotaId": "BillableDefaultPerDayPerProject",
-        "preferenceId": "tp-placesjs-billabledefaultperdayperproject",
-        "local": 8,
-        "canary": 3,
-        "prod": 20
+        "service": "places.googleapis.com",
+        "quotaId": "LookupMediaRequestPerDayPerProject",
+        "local": 0,
+        "canary": 0,
+        "prod": 0
       },
       {
-        "service": "places-backend.googleapis.com",
-        "quotaId": "BillableDefaultPerMinutePerProject",
-        "preferenceId": "tp-placesjs-billabledefaultperminuteperproject",
-        "local": 60,
-        "canary": 60,
-        "prod": 60
+        "service": "places.googleapis.com",
+        "quotaId": "LookupReviewPostsRequestPerDayPerProject",
+        "local": 0,
+        "canary": 0,
+        "prod": 0
+      },
+      {
+        "service": "places.googleapis.com",
+        "quotaId": "LookupUserContentSummaryRequestPerDayPerProject",
+        "local": 0,
+        "canary": 0,
+        "prod": 0
+      },
+      {
+        "service": "places.googleapis.com",
+        "quotaId": "SearchMediaRequestPerDayPerProject",
+        "local": 0,
+        "canary": 0,
+        "prod": 0
+      },
+      {
+        "service": "places.googleapis.com",
+        "quotaId": "SearchReviewPostsRequestPerDayPerProject",
+        "local": 0,
+        "canary": 0,
+        "prod": 0
       },
       {
         "service": "routes.googleapis.com",
@@ -203,9 +220,9 @@
       {
         "service": "static-maps-backend.googleapis.com",
         "quotaId": "BillableDefaultPerDayPerProject",
-        "local": 80,
-        "canary": 32,
-        "prod": 209
+        "local": 40,
+        "canary": 16,
+        "prod": 104
       },
       {
         "service": "static-maps-backend.googleapis.com",
@@ -215,9 +232,15 @@
         "prod": 60
       },
       {
+        "service": "static-maps-backend.googleapis.com",
+        "quotaId": "BillableUnsignedbucketPerDayPerProject",
+        "local": 40,
+        "canary": 16,
+        "prod": 104
+      },
+      {
         "service": "maps-backend.googleapis.com",
         "quotaId": "BillableDefaultPerDayPerProject",
-        "preferenceId": "tp-mapsjs-billabledefaultperdayperproject",
         "local": 40,
         "canary": 16,
         "prod": 104
@@ -225,10 +248,23 @@
       {
         "service": "maps-backend.googleapis.com",
         "quotaId": "BillableDefaultPerMinutePerProject",
-        "preferenceId": "tp-mapsjs-billabledefaultperminuteperproject",
         "local": 90,
         "canary": 90,
         "prod": 90
+      },
+      {
+        "service": "maps-backend.googleapis.com",
+        "quotaId": "3DBillableDefaultPerDayPerProject",
+        "local": 0,
+        "canary": 0,
+        "prod": 0
+      },
+      {
+        "service": "maps-backend.googleapis.com",
+        "quotaId": "MapsGroundingWidgetPerDayPerProject",
+        "local": 0,
+        "canary": 0,
+        "prod": 0
       }
     ]
   },

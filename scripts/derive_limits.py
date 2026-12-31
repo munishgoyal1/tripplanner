@@ -86,6 +86,9 @@ def derived_quota_rows(model: dict[str, Any]) -> dict[tuple[str, str], dict[str,
             environment: free_tier_daily_quota(environment, key, model)
             for environment in ENVIRONMENTS
         }
+    for key in model["googleFreeTier"]["blockedDailyQuotas"]:
+        service, _, quota_id = key.partition("/")
+        derived[(service, quota_id)] = dict.fromkeys(ENVIRONMENTS, 0)
     for key, floor in floors.items():
         service, _, quota_id = key.partition("/")
         derived[(service, quota_id)] = {
