@@ -67,6 +67,23 @@ def test_new_city_in_follow_up_hotel_batch_keeps_road_trip_gate_open():
     assert not hotel_search_stalled(messages)
 
 
+def test_hotel_search_stops_when_providers_refuse_two_batches():
+    def batch(city, reason):
+        call_id = f"{city}-{reason}"
+        return [
+            AIMessage(content="", tool_calls=[
+                {"name": "search_hotels", "args": {"city": city}, "id": call_id}]),
+            ToolMessage(tool_call_id=call_id, content=json.dumps(
+                {"hotel_research": {"city": city, "reason": reason}, "candidates": []})),
+        ]
+
+    human = [HumanMessage(content="Plan Europe")]
+    refused = batch("Paris", "provider_unavailable")
+    assert not hotel_search_stalled(human + refused)
+    assert hotel_search_stalled(human + refused + batch("Paris France", "provider_unavailable"))
+    assert not hotel_search_stalled(human + refused + batch("Rome", "no_results"))
+
+
 def test_hotel_city_matching_accepts_known_spellings_but_not_other_cities():
     assert _city_in_address("Rameshwaram", "Temple Road, Rameswaram, Tamil Nadu")
     assert _city_in_address("Bangalore", "MG Road, Bengaluru, Karnataka")

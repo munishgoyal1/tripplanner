@@ -107,7 +107,7 @@ resets the active path; `map_view.py` builds legs separately for each segment.
 | `src/tripplanner/tools/google_places.py`, `place_hours.py`, `routing.py`; `src/tripplanner/web/itinerary_export.py` | Lowest shared paid-Google cache boundaries for successful Places queries/reviews, hours payloads, Routes responses, and Static Maps images; reads precede paid-budget consumption so direct and graph callers share results |
 | `src/tripplanner/models.py` | Core trip and itinerary models |
 | `src/tripplanner/json_store.py` | Atomic local JSON replacement and Windows-lock retry |
-| `src/tripplanner/http_client.py` | Outbound HTTP runtime: pooled connections and TLS reuse, per-endpoint latency budget, circuit breaking, `outbound_call` telemetry, and a second default-deny check for known billable Google hosts. Every remote dependency goes through it |
+| `src/tripplanner/http_client.py` | Outbound HTTP runtime: pooled connections and TLS reuse, per-endpoint latency budget, circuit breaking (including Google Maps 401/403), `outbound_call` telemetry with Google's refusal code, and a second default-deny check for known billable Google hosts. Every remote dependency goes through it |
 | `src/tripplanner/circuit_breaker.py` | Pure per-endpoint breaker state machine (closed/open/half-open) |
 | `src/tripplanner/concurrency.py` | Shared bounded fan-out for independent remote work; a failed branch degrades to `None` |
 | `src/tripplanner/web/trip_view.py` | UI-independent trip view-model facade and display semantics |

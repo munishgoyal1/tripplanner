@@ -325,3 +325,51 @@ def test_run_parallel_propagates_context_to_worker_threads() -> None:
     results = concurrency.run_parallel({"places": marker.get, "news": marker.get})
 
     assert results == {"places": "request-budget", "news": "request-budget"}
+
+
+def _denied_google(monkeypatch, calls):
+    def handler(request):
+        calls.append(request)
+        return httpx.Response(403, request=request, json={"error": {
+            "status": "PERMISSION_DENIED",
+            "message": "Project secret-project has no billing",
+            "details": [{"reason": "BILLING_DISABLED"}, {"links": []}],
+        }})
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    monkeypatch.setattr(http_client, "get_client", lambda: client)
+    http_client.reset_breakers_for_tests()
+
+
+def test_google_access_denial_opens_the_circuit_and_logs_its_reason(monkeypatch):
+    from tripplanner import observability
+
+    calls, events = [], []
+    _denied_google(monkeypatch, calls)
+    monkeypatch.setattr(
+        observability, "app_event", lambda kind, **fields: events.append((kind, fields))
+    )
+    url = "https://places.googleapis.com/v1/places:searchText"
+    try:
+        with places_budget_scope("user_interaction"):
+            for _ in range(4):
+                assert http_client.post(url, json={}).status_code == 403
+            assert http_client.circuit_open("places.googleapis.com")
+            with pytest.raises(http_client.CircuitOpenError):
+                http_client.post(url, json={})
+    finally:
+        http_client.reset_breakers_for_tests()
+    assert len(calls) == 4
+    outbound = [fields for kind, fields in events if kind == "outbound_call"]
+    assert outbound[0]["error_reason"] == "PERMISSION_DENIED,BILLING_DISABLED"
+    assert "secret-project" not in str(outbound)
+
+
+def test_client_errors_from_other_hosts_do_not_open_the_circuit(monkeypatch):
+    client = httpx.Client(transport=httpx.MockTransport(
+        lambda request: httpx.Response(403, request=request)))
+    monkeypatch.setattr(http_client, "get_client", lambda: client)
+    http_client.reset_breakers_for_tests()
+    for _ in range(6):
+        http_client.get("https://example.test/item")
+    assert not http_client.circuit_open("example.test")

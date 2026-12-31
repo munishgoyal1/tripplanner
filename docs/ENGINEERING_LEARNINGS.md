@@ -2573,3 +2573,20 @@ a manual operator action rather than an automatic deployment permission expansio
 - Any gate that sets `tool_choice` needs a progress test of its own, not only
   its success condition: `hotel_search_stalled` releases the hotel gate once a
   repeated batch searches no city the turn has not already searched.
+
+## 2026-12-31 - A provider refusal must fail fast, not wait politely
+
+- Both production itinerary chats logged in December failed on 2026-12-21. Google
+  Places rejected all 146 calls (125 HTTP 403, 21 HTTP 429). One turn searched
+  hotels 43 times; the other spent 901 s saving a plan, and its stream was cut
+  after 240 s of silence.
+- The circuit breaker counted 5xx and 429 but recorded a 403 as success. For
+  Google's Maps hosts a 401/403 describes the key or project, not the place, so
+  it now counts as a failure. Other hosts keep the old rule.
+- Rate pacing ran before the breaker check, so refused lookups still queued for a
+  per-minute slot. Any wait for a quota slot must first check that the call would
+  be allowed.
+- `outbound_call` now carries `error_reason` (codes such as `BILLING_DISABLED`,
+  never the message). Without it the logs could not say why Google refused.
+- A long stream needs its own keepalive. `/chat/stream` sends an SSE comment every
+  15 s of silence; clients ignore comments, so no client change is needed.

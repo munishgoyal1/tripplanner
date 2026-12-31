@@ -130,6 +130,10 @@ def _pace(quota_id: str, *, default: int) -> None:
     )
     wait_started: float | None = None
     while not _shutting_down.is_set():
+        if http_client.circuit_open("places.googleapis.com"):
+            # The call would be refused locally anyway. Waiting for a slot
+            # first is what turned a Google outage into a 15-minute save.
+            return
         with _rate_lock:
             window = _rate_windows[quota_id]
             now = time.monotonic()

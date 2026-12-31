@@ -86,3 +86,56 @@ def test_the_existing_tool_events_are_unchanged(streamed: str) -> None:
 
     assert [t["phase"] for t in tools] == ["start", "end"] * 3
     assert {t["name"] for t in tools} == {"compare_transport_options", "save_trip_context"}
+
+
+def test_quiet_stream_sends_keepalives_and_preserves_events(monkeypatch):
+    monkeypatch.setattr(api, "_SSE_HEARTBEAT_SEC", 0.01)
+
+    async def source():
+        yield "first"
+        await asyncio.sleep(0.05)
+        yield "second"
+
+    async def collect():
+        return [event async for event in api._with_heartbeat(source())]
+
+    events = asyncio.run(collect())
+    assert [event for event in events if not event.startswith(":")] == ["first", "second"]
+    assert ": keepalive\n\n" in events
+
+
+def test_closing_a_quiet_stream_cancels_the_turn(monkeypatch):
+    monkeypatch.setattr(api, "_SSE_HEARTBEAT_SEC", 0.01)
+    ended = []
+
+    async def source():
+        try:
+            yield "first"
+            await asyncio.sleep(60)
+        except asyncio.CancelledError:
+            ended.append("cancelled")
+            raise
+
+    async def run():
+        stream = api._with_heartbeat(source())
+        assert await anext(stream) == "first"
+        assert await anext(stream) == ": keepalive\n\n"
+        await stream.aclose()
+
+    asyncio.run(run())
+    assert ended == ["cancelled"]
+
+
+def test_stream_failure_reaches_the_caller_after_earlier_events():
+    async def source():
+        yield "first"
+        raise RuntimeError("boom")
+
+    async def run():
+        seen = []
+        with pytest.raises(RuntimeError, match="boom"):
+            async for event in api._with_heartbeat(source()):
+                seen.append(event)
+        return seen
+
+    assert asyncio.run(run()) == ["first"]
