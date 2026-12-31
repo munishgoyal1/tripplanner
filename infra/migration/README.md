@@ -176,9 +176,9 @@ project and source retirement cannot run without its dedicated verification gate
 Owner request tracked in issue #362: organizational Azure account back to the
 personal account, reusing compatible old resource groups. The checked-in
 `cloud-account-migration.json` is historical and still points in the original
-opposite direction. Do not run it for the return migration. Build a new ignored
-manifest from the authenticated inventories; neither old resource names nor the
-old image tag prove the target is ready. The Visual Studio benefit's dev/test
+opposite direction. Do not run it for the return migration. Use
+`azure-return-migration.json`, built from the authenticated inventories of
+2026-12-31. It reuses the resources still present in the personal subscription. The Visual Studio benefit's dev/test
 restrictions apply independently of environment names.
 
 Source preservation now defaults on: `preserveSource: true` plus
@@ -230,6 +230,10 @@ sync and never treat an online copy as a consistent point-in-time backup.
 
 Each run binds checkpoints to its manifest hash. Changing source/target/image or
 other config requires a fresh run ID; old unbound checkpoints are rejected.
+`-AllowMapsBillingError` lets `validate` and `cutover` accept Google's "billing is
+not enabled" Maps error, and only that one. The checkpoint records it. Use it only
+when the owner has decided to move before Google billing is restored.
+
 `data` and `validate` rerun when resumed before cutover. Once `cutover.json`
 exists, these phases reject attempts to copy the stale source back over the live
 target. Failed cutover recovery still needs operator review: do not blindly
@@ -253,5 +257,30 @@ repeat a partially completed DNS/data transition.
    coordinates, grant the requested separate Cosmos Reader access, and verify
    target health. Source resource deletion is excluded from this migration.
 
-As of the repository preparation, live inventory, model/DNS checks, other-data
-adapters, target provisioning, data copy and traffic cutover are not yet run.
+### Reusing the old target
+
+- **Models:** each `hosted` entry names its model and version. The personal
+  subscription has no `gpt-5.4-mini` DataZoneStandard quota, so the return
+  manifest uses GlobalStandard, which may process requests outside the US.
+- **Data differences:** run the `data` phase with `-WhatIf` first. It is
+  read-only and prints per-container item counts, target-only counts and TTLs.
+  `matchSourceTtl` aligns target TTLs with the source after the target snapshot.
+  `keepTargetOnlyItems` leaves items that exist only on the target in place.
+  Every source item must still match exactly. Nothing is deleted.
+- **Partition key versions:** Azure created some old containers with partition
+  key version 2, which cannot be changed. `deploy-data.ps1` detects them and
+  passes the version through, so the deployment does not try to change it.
+- **Unrelated source projects:** with `preserveSource: true`, resources outside
+  `source.resourceGroups` are reported and left alone instead of failing preflight.
+- **App secrets:** each target app takes its secrets from the live source app, not
+  the local overlays, which can be incomplete. OpenAI and email keys are then
+  replaced with the target's own. Deployment fails if the target app lacks any
+  setting the source app has.
+- **DNS:** `azure/Wait-ManualDnsCutover.ps1` is the cutover hook for hand-edited
+  DNS. It prints the Namecheap records and waits for both names to resolve to
+  the target. The cutover first attaches both domains to the target app, before
+  stopping the source, because Azure issues certificates only for attached names.
+  Add the `asuid` TXT records in advance, and lower the TTL.
+
+As of 2026-12-31, both inventories are complete. Target provisioning, data copy
+and traffic cutover are not yet run.

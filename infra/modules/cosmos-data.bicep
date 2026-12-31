@@ -16,6 +16,11 @@ floor (cosmosSizing.minimumRuPerSecond) and tests/test_limits_derivation.py
 asserts it, since @minValue cannot decorate an array parameter.''')
 param databaseThroughputs int[]
 
+@description('''Existing containers, as <database>/<container>, whose partition key has
+version 2. Azure rejects any change to a partition key, so the version must be
+restated. deploy-data.ps1 fills this from the live account.''')
+param partitionKeyV2Containers array = []
+
 resource account 'Microsoft.DocumentDB/databaseAccounts@2024-05-15' = {
   name: accountName
   location: location
@@ -35,6 +40,7 @@ resource account 'Microsoft.DocumentDB/databaseAccounts@2024-05-15' = {
     ]
     publicNetworkAccess: 'Enabled'
     disableLocalAuth: false
+    minimalTlsVersion: 'Tls12'
   }
 }
 
@@ -57,10 +63,10 @@ resource usersContainers 'Microsoft.DocumentDB/databaseAccounts/sqlDatabases/con
   properties: {
     resource: {
       id: 'users'
-      partitionKey: {
+      partitionKey: union({
         paths: ['/user_id']
         kind: 'Hash'
-      }
+      }, contains(partitionKeyV2Containers, '${databaseName}/users') ? { version: 2 } : {})
     }
   }
 }]
@@ -71,10 +77,10 @@ resource tripsContainers 'Microsoft.DocumentDB/databaseAccounts/sqlDatabases/con
   properties: {
     resource: {
       id: 'trips'
-      partitionKey: {
+      partitionKey: union({
         paths: ['/user_id']
         kind: 'Hash'
-      }
+      }, contains(partitionKeyV2Containers, '${databaseName}/trips') ? { version: 2 } : {})
     }
   }
 }]
@@ -86,10 +92,10 @@ resource documentsContainers 'Microsoft.DocumentDB/databaseAccounts/sqlDatabases
   properties: {
     resource: {
       id: 'documents'
-      partitionKey: {
+      partitionKey: union({
         paths: ['/user_id']
         kind: 'Hash'
-      }
+      }, contains(partitionKeyV2Containers, '${databaseName}/documents') ? { version: 2 } : {})
     }
   }
 }]
@@ -100,10 +106,10 @@ resource placesCacheContainers 'Microsoft.DocumentDB/databaseAccounts/sqlDatabas
   properties: {
     resource: {
       id: 'places_cache'
-      partitionKey: {
+      partitionKey: union({
         paths: ['/user_id']
         kind: 'Hash'
-      }
+      }, contains(partitionKeyV2Containers, '${databaseName}/places_cache') ? { version: 2 } : {})
     }
   }
 }]
@@ -114,10 +120,10 @@ resource sharedTripsContainers 'Microsoft.DocumentDB/databaseAccounts/sqlDatabas
   properties: {
     resource: {
       id: 'shared_trips'
-      partitionKey: {
+      partitionKey: union({
         paths: ['/user_id']
         kind: 'Hash'
-      }
+      }, contains(partitionKeyV2Containers, '${databaseName}/shared_trips') ? { version: 2 } : {})
     }
   }
 }]
@@ -128,10 +134,10 @@ resource toolCacheContainers 'Microsoft.DocumentDB/databaseAccounts/sqlDatabases
   properties: {
     resource: {
       id: 'tool_cache'
-      partitionKey: {
+      partitionKey: union({
         paths: ['/user_id']
         kind: 'Hash'
-      }
+      }, contains(partitionKeyV2Containers, '${databaseName}/tool_cache') ? { version: 2 } : {})
     }
   }
 }]
@@ -142,10 +148,10 @@ resource auditContainers 'Microsoft.DocumentDB/databaseAccounts/sqlDatabases/con
   properties: {
     resource: {
       id: 'audit_events'
-      partitionKey: {
+      partitionKey: union({
         paths: ['/user_id']
         kind: 'Hash'
-      }
+      }, contains(partitionKeyV2Containers, '${databaseName}/audit_events') ? { version: 2 } : {})
       defaultTtl: 7776000
     }
   }
@@ -157,10 +163,10 @@ resource providerUsageContainers 'Microsoft.DocumentDB/databaseAccounts/sqlDatab
   properties: {
     resource: {
       id: 'provider_usage'
-      partitionKey: {
+      partitionKey: union({
         paths: ['/user_id']
         kind: 'Hash'
-      }
+      }, contains(partitionKeyV2Containers, '${databaseName}/provider_usage') ? { version: 2 } : {})
       defaultTtl: 7776000
       // Index only what queries filter on. A trip-building turn writes one ~150 KB
       // document of nested call entries and telemetry events; indexing every one
@@ -188,10 +194,10 @@ resource flightRecorderContainers 'Microsoft.DocumentDB/databaseAccounts/sqlData
   properties: {
     resource: {
       id: 'flight_recorder'
-      partitionKey: {
+      partitionKey: union({
         paths: ['/user_id']
         kind: 'Hash'
-      }
+      }, contains(partitionKeyV2Containers, '${databaseName}/flight_recorder') ? { version: 2 } : {})
       // 180 days; matches _TTL in src/tripplanner/flight_recorder.py.
       defaultTtl: 15552000
     }
@@ -204,10 +210,10 @@ resource tripFeedbackContainers 'Microsoft.DocumentDB/databaseAccounts/sqlDataba
   properties: {
     resource: {
       id: 'trip_feedback'
-      partitionKey: {
+      partitionKey: union({
         paths: ['/user_id']
         kind: 'Hash'
-      }
+      }, contains(partitionKeyV2Containers, '${databaseName}/trip_feedback') ? { version: 2 } : {})
     }
   }
 }]
@@ -218,10 +224,10 @@ resource publicDemoRunsContainers 'Microsoft.DocumentDB/databaseAccounts/sqlData
   properties: {
     resource: {
       id: 'public_demo_runs'
-      partitionKey: {
+      partitionKey: union({
         paths: ['/user_id']
         kind: 'Hash'
-      }
+      }, contains(partitionKeyV2Containers, '${databaseName}/public_demo_runs') ? { version: 2 } : {})
     }
   }
 }]
@@ -237,10 +243,10 @@ resource tripCostsContainers 'Microsoft.DocumentDB/databaseAccounts/sqlDatabases
   properties: {
     resource: {
       id: 'trip_costs'
-      partitionKey: {
+      partitionKey: union({
         paths: ['/user_id']
         kind: 'Hash'
-      }
+      }, contains(partitionKeyV2Containers, '${databaseName}/trip_costs') ? { version: 2 } : {})
     }
   }
 }]
@@ -251,10 +257,12 @@ resource alertEventsContainers 'Microsoft.DocumentDB/databaseAccounts/sqlDatabas
   properties: {
     resource: {
       id: 'alert_events'
-      partitionKey: {
+      partitionKey: union({
         paths: ['/user_id']
         kind: 'Hash'
-      }
+      }, contains(partitionKeyV2Containers, '${databaseName}/alert_events') ? { version: 2 } : {})
+      // 180 days; matches _CONTAINER_TTLS in src/tripplanner/storage_cosmos.py.
+      defaultTtl: 15552000
     }
   }
 }]
@@ -265,10 +273,10 @@ resource productEventsContainers 'Microsoft.DocumentDB/databaseAccounts/sqlDatab
   properties: {
     resource: {
       id: 'product_events'
-      partitionKey: {
+      partitionKey: union({
         paths: ['/user_id']
         kind: 'Hash'
-      }
+      }, contains(partitionKeyV2Containers, '${databaseName}/product_events') ? { version: 2 } : {})
       defaultTtl: 7776000
     }
   }

@@ -1,0 +1,88 @@
+{
+  "schemaVersion": 1,
+  "azure": {
+    "enabled": true,
+    "source": {
+      "account": "munishgoyal@aitripplanner.co",
+      "tenantId": "73dae932-6537-41dd-a995-a2f0254cd9e2",
+      "subscriptionId": "9fe3951c-d440-4d09-91f1-cb47e02f04c3",
+      "resourceGroups": [
+        "rg-tripplanner-local",
+        "rg-tripplanner-data",
+        "rg-tripplanner-canary",
+        "rg-tripplanner-prod"
+      ],
+      "cosmosResourceGroup": "rg-tripplanner-data",
+      "cosmosAccount": "tripplanner-data-9fe3951c"
+    },
+    "target": {
+      "account": "munishgoyal1@gmail.com",
+      "tenantId": "d889d6d8-feaa-4837-937f-ddb9007ba8ef",
+      "subscriptionId": "2dd0a2f4-fc3a-4245-8e40-fadd0bbcbd5b",
+      "location": "eastus2",
+      "cosmosResourceGroup": "rg-tripplanner-data",
+      "cosmosAccount": "tripplanner-data-qftmtl5pavmcu",
+      "failureAlertEmail": "munishgoyal@aitripplanner.co",
+      "apexManagedCertificateName": "tripplanner-prod-apex-return",
+      "wwwManagedCertificateName": "tripplanner-prod-www-return",
+      "hosted": {
+        "local": {
+          "openAiAccount": "aoailocalmd1ks",
+          "openAiDeployment": "gpt-5.4-mini",
+          "openAiModel": "gpt-5.4-mini",
+          "openAiModelVersion": "2026-03-17",
+          "openAiSku": "GlobalStandard",
+          "openAiCapacity": 150
+        },
+        "canary": {
+          "openAiAccount": "aoaicanarymd1ks",
+          "openAiDeployment": "gpt-5.4-mini",
+          "openAiModel": "gpt-5.4-mini",
+          "openAiModelVersion": "2026-03-17",
+          "openAiSku": "GlobalStandard",
+          "openAiCapacity": 150
+        },
+        "prod": {
+          "openAiAccount": "aoaiprodmd1ks",
+          "openAiDeployment": "gpt-5.4-mini",
+          "openAiModel": "gpt-5.4-mini",
+          "openAiModelVersion": "2026-03-17",
+          "openAiSku": "GlobalStandard",
+          "openAiCapacity": 150
+        }
+      },
+      "communications": {
+        "serviceName": "tripplanner-comm-canary",
+        "emailServiceName": "tripplanner-email-canary"
+      },
+      "resourceGroups": [
+        "rg-tripplanner-local",
+        "rg-tripplanner-data",
+        "rg-tripplanner-canary",
+        "rg-tripplanner-prod"
+      ],
+      "matchSourceTtl": true,
+      "keepTargetOnlyItems": true
+    },
+    "cosmosDatabases": [
+      "tripplanner-canary",
+      "tripplanner-prod"
+    ],
+    "imageTag": "7a0922e0",
+    "sourceSecretFiles": {
+      "canary": ".env.canary",
+      "prod": ".env.prod"
+    },
+    "dns": {
+      "apex": "aitripplanner.co",
+      "www": "www.aitripplanner.co",
+      "provider": "namecheap",
+      "cutoverHook": "infra/migration/azure/Wait-ManualDnsCutover.ps1"
+    },
+    "deleteSourceResourceGroupsOnRetire": false,
+    "preserveSource": true
+  },
+  "google": {
+    "enabled": false
+  }
+}

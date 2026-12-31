@@ -26,6 +26,39 @@ $templateFile = Join-Path $repoRoot "infra/main.bicep"
 
 Import-DeploymentEnvironment -Path $profile
 Import-DeploymentEnvironment -Path $secretFile
+$env:TRIPPLANNER_MIGRATION_SOURCE_SUBSCRIPTION = $azure.source.subscriptionId
+$env:TRIPPLANNER_MIGRATION_TARGET_SUBSCRIPTION = $target.subscriptionId
+
+function Get-AppEnvironment {
+    param([Parameter(Mandatory)][string]$AppId)
+    $raw = Invoke-CheckedCommand -Executable "az" -Capture -Description "read app settings" -Arguments @(
+        "rest", "--method", "get", "--url", "https://management.azure.com$AppId`?api-version=2025-01-01",
+        "--query", "properties.template.containers[0].env", "--output", "json"
+    )
+    return @($raw | ConvertFrom-Json)
+}
+
+# The local overlays can lag the running app, and main.bicep silently omits a secret whose
+# value is empty. Take secrets from the live source app; values stay in process memory.
+$sourceAppIds = @((Invoke-CheckedCommand -Executable "az" -Capture -Description "find source $Environment app" -Arguments @(
+    "resource", "list", "--subscription", $azure.source.subscriptionId, "--resource-group", $resourceGroup,
+    "--resource-type", "Microsoft.App/containerApps", "--query", "[].id", "--output", "tsv"
+)) -split "\r?\n" | Where-Object { $_ })
+if ($sourceAppIds.Count -ne 1) { throw "Expected one source $Environment app; found $($sourceAppIds.Count)." }
+$sourceEnvironment = @(Get-AppEnvironment $sourceAppIds[0])
+$secretsRaw = Invoke-CheckedCommand -Executable "az" -Capture -Description "read source $Environment secrets" -Arguments @(
+    "rest", "--method", "post", "--url", "https://management.azure.com$($sourceAppIds[0])/listSecrets?api-version=2025-01-01",
+    "--output", "json"
+)
+$sourceSecrets = @{}
+foreach ($secret in @(($secretsRaw | ConvertFrom-Json).value)) { $sourceSecrets[$secret.name] = $secret.value }
+$secretsRaw = $null
+foreach ($entry in @($sourceEnvironment | Where-Object { $_.secretRef })) {
+    $value = [string]$sourceSecrets[$entry.secretRef]
+    if ([string]::IsNullOrWhiteSpace($value)) { throw "Source secret for $($entry.name) could not be read." }
+    [Environment]::SetEnvironmentVariable($entry.name, $value, "Process")
+}
+$sourceSecrets = $null
 
 $openAiKey = Invoke-CheckedCommand -Executable "az" -Capture -Description "read target OpenAI key" -Arguments @(
     "cognitiveservices", "account", "keys", "list",
@@ -62,12 +95,30 @@ $senderDomain = Invoke-CheckedCommand -Executable "az" -Capture -Description "re
 $env:AZURE_COMMUNICATION_CONNECTION_STRING = $connectionString
 $env:AZURE_COMMUNICATION_EMAIL_SENDER = "DoNotReply@$senderDomain"
 
+# An environment accepts one managed certificate per hostname, so keep the name of one it already has.
+$certificateNames = @{
+    $azure.dns.apex = $target.apexManagedCertificateName
+    $azure.dns.www = $target.wwwManagedCertificateName
+}
+if ($BindDomains -and $Environment -eq "prod") {
+    $certificateRaw = Invoke-CheckedCommand -Executable "az" -Capture -Description "read target certificates" -Arguments @(
+        "resource", "list", "--subscription", $target.subscriptionId, "--resource-group", $resourceGroup,
+        "--resource-type", "Microsoft.App/managedEnvironments/managedCertificates", "--query", "[].id", "--output", "tsv"
+    )
+    foreach ($id in @($certificateRaw -split "\s+" | Where-Object { $_ })) {
+        $subject = Invoke-CheckedCommand -Executable "az" -Capture -Description "read certificate hostname" -Arguments @(
+            "rest", "--method", "get", "--url", "https://management.azure.com$id`?api-version=2025-01-01",
+            "--query", "properties.subjectName", "--output", "tsv"
+        )
+        if ($certificateNames.ContainsKey([string]$subject)) { $certificateNames[[string]$subject] = ($id -split "/")[-1] }
+    }
+}
 $domainParameters = if ($BindDomains -and $Environment -eq "prod") {
     @(
         "apexCustomDomain=$($azure.dns.apex)",
-        "apexManagedCertificateName=$($target.apexManagedCertificateName)",
+        "apexManagedCertificateName=$($certificateNames[$azure.dns.apex])",
         "wwwCustomDomain=$($azure.dns.www)",
-        "wwwManagedCertificateName=$($target.wwwManagedCertificateName)"
+        "wwwManagedCertificateName=$($certificateNames[$azure.dns.www])"
     )
 } else {
     @(
@@ -77,9 +128,11 @@ $domainParameters = if ($BindDomains -and $Environment -eq "prod") {
         "wwwManagedCertificateName="
     )
 }
+# A release can land mid-run; this changes the image without invalidating bound checkpoints.
+$imageTag = if ($env:TRIPPLANNER_MIGRATION_IMAGE_TAG) { $env:TRIPPLANNER_MIGRATION_IMAGE_TAG } else { $azure.imageTag }
 $overrides = @(
     "namePrefix=$prefix",
-    "containerImage=ghcr.io/munishgoyal1/tripplanner:$($azure.imageTag)",
+    "containerImage=ghcr.io/munishgoyal1/tripplanner:$imageTag",
     "cosmosResourceGroupName=$($target.cosmosResourceGroup)",
     "cosmosAccountName=$($target.cosmosAccount)",
     "failureAlertEmail=$($target.failureAlertEmail)",
@@ -131,12 +184,21 @@ $oauthBase = if ($BindDomains -and $Environment -eq "prod") {
     "$($url.TrimEnd('/'))/api"
 }
 
-if (-not ($BindDomains -and $Environment -eq "prod")) {
-    Invoke-CheckedCommand -Executable "az" -Description "set target $Environment callback" -Arguments @(
-        "containerapp", "update", "--subscription", $target.subscriptionId,
-        "--resource-group", $resourceGroup, "--name", $appName,
-        "--set-env-vars", "OAUTH_REDIRECT_BASE=$oauthBase", "--output", "none"
-    )
+# main.bicep does not set the runtime limits. Apply them after every deployment, including the
+# domain cutover, exactly as deploy-canary.ps1 and deploy-prod.ps1 do.
+$runtimeSettings = @(Get-RuntimeLimitEnvArgs -ConfigFile $profile) +
+    "TRIPPLANNER_FLIGHT_RECORDER=$env:TRIPPLANNER_FLIGHT_RECORDER"
+if (-not ($BindDomains -and $Environment -eq "prod")) { $runtimeSettings += "OAUTH_REDIRECT_BASE=$oauthBase" }
+Invoke-CheckedCommand -Executable "az" -Description "set target $Environment runtime settings" -Arguments (@(
+    "containerapp", "update", "--subscription", $target.subscriptionId,
+    "--resource-group", $resourceGroup, "--name", $appName, "--output", "none", "--set-env-vars"
+) + $runtimeSettings)
+
+$targetAppId = "/subscriptions/$($target.subscriptionId)/resourceGroups/$resourceGroup/providers/Microsoft.App/containerApps/$appName"
+$targetNames = @((Get-AppEnvironment $targetAppId).name)
+$missingNames = @($sourceEnvironment.name | Where-Object { $_ -notin $targetNames } | Sort-Object)
+if ($missingNames.Count -gt 0) {
+    throw "Target $Environment app is missing settings the source app has: $($missingNames -join ', ')."
 }
 
 Write-MigrationJson -Path (Join-Path $EvidenceDirectory "target-$Environment.json") -Value ([ordered]@{

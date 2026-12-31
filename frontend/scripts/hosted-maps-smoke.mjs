@@ -8,6 +8,8 @@ function argument(name) {
 
 const baseUrl = argument("url").replace(/\/$/, "");
 const environment = argument("environment");
+// Accepts only Google's "billing is not enabled" error. Every other check still has to pass.
+const allowMapsBillingError = process.argv.includes("--allow-maps-billing-error");
 if (!baseUrl) {
   console.error("ERROR: --url=<hosted app URL> is required");
   process.exit(2);
@@ -76,11 +78,18 @@ try {
   });
   await page.waitForTimeout(2500);
   const authFailed = await page.evaluate(() => Boolean(window.__tripplannerMapsAuthFailed));
-  if (authFailed) throw new Error("Google rejected the browser key or referrer");
-  if (browserErrors.some((line) => /Google Maps JavaScript API error|UrlAuthenticationCommonError/.test(line))) {
+  const mapsErrors = browserErrors.filter((line) => /Google Maps JavaScript API error/.test(line));
+  const onlyBillingErrors = mapsErrors.length > 0
+    && mapsErrors.every((line) => /BillingNotEnabledMapError/.test(line));
+  const billingErrorAccepted = allowMapsBillingError && onlyBillingErrors;
+  if (authFailed && !billingErrorAccepted) throw new Error("Google rejected the browser key or referrer");
+  const unexpectedErrors = browserErrors.filter((line) => !billingErrorAccepted || !mapsErrors.includes(line));
+  if (unexpectedErrors.some((line) => /Google Maps JavaScript API error|UrlAuthenticationCommonError/.test(line))) {
     throw new Error(browserErrors.join(" | "));
   }
-  console.log(`[PASS] Maps JavaScript authorized for ${baseUrl}`);
+  console.log(billingErrorAccepted
+    ? `[KNOWN FAILURE] Google Maps billing is not enabled for ${baseUrl}; accepted by --allow-maps-billing-error`
+    : `[PASS] Maps JavaScript authorized for ${baseUrl}`);
 
   const smokeUser = "web-00000000-0000-4000-8000-000000000030";
   const guestResponse = await context.request.post(`${baseUrl}/api/auth/guest/session`, {

@@ -24,7 +24,7 @@ param(
     [string]$DeploymentName = "",
     [string]$ModelName = "gpt-4.1",
     [string]$ModelVersion = "2025-04-14",
-    [ValidateSet("Standard", "GlobalStandard")]
+    [ValidateSet("Standard", "GlobalStandard", "DataZoneStandard")]
     [string]$SkuName = "Standard",
     [int]$Capacity = 20
 )

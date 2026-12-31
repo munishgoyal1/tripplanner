@@ -9,7 +9,8 @@ param(
     [string]$RunId = (Get-Date -Format "yyyyMMdd-HHmmss"),
     [string]$EvidenceRoot = "logs/migration",
     [string]$Approval = "",
-    [switch]$Resume
+    [switch]$Resume,
+    [switch]$AllowMapsBillingError
 )
 
 $ErrorActionPreference = "Stop"
@@ -56,7 +57,7 @@ foreach ($selectedPhase in $phases) {
         $script = Join-Path $PSScriptRoot "$selectedCloud/Invoke-$($selectedCloud.Substring(0, 1).ToUpper())$($selectedCloud.Substring(1))Migration.ps1"
         & $script -ConfigPath $ConfigPath -Phase $selectedPhase `
             -RunId $RunId -EvidenceDirectory $evidenceDirectory `
-            -Approval $Approval -WhatIf:$WhatIfPreference
+            -Approval $Approval -AllowMapsBillingError:$AllowMapsBillingError -WhatIf:$WhatIfPreference
         if ($LASTEXITCODE -ne 0) {
             throw "$selectedCloud migration phase '$selectedPhase' failed."
         }

@@ -92,7 +92,14 @@ function Set-AzureBudget {
         thresholdType = "Forecasted"
     }
 
-    $start = (Get-Date -Day 1).ToUniversalTime().ToString("yyyy-MM-01T00:00:00Z")
+    # Azure rejects a changed start date on an existing budget, so keep the one it has.
+    $start = az rest --method get `
+        --url "https://management.azure.com$Scope/providers/Microsoft.Consumption/budgets?api-version=2021-10-01" `
+        --query "value[?name=='$Name'].properties.timePeriod.startDate | [0]" --output tsv
+    if ($LASTEXITCODE -ne 0) { throw "Could not read existing budgets at $Scope." }
+    if ([string]::IsNullOrWhiteSpace($start)) {
+        $start = (Get-Date -Day 1).ToUniversalTime().ToString("yyyy-MM-01T00:00:00Z")
+    }
     $body = [ordered]@{
         properties = [ordered]@{
             category      = "Cost"
@@ -110,6 +117,7 @@ function Set-AzureBudget {
         az rest --method put `
             --url "https://management.azure.com$Scope/providers/Microsoft.Consumption/budgets/$Name`?api-version=2021-10-01" `
             --body "@$file" --headers "Content-Type=application/json" --output none
+        if ($LASTEXITCODE -ne 0) { throw "Setting budget $Name failed." }
         Write-Host "  budget set: $Name ($Amount $($azure.currency))"
     }
     Remove-Item $file -ErrorAction SilentlyContinue
