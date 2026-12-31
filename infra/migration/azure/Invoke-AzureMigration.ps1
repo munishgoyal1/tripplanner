@@ -124,23 +124,34 @@ function Invoke-CosmosCopy {
     elseif ($DryRun) { $arguments += "--dry-run" }
     else {
         if ($target.matchSourceTtl -eq $true) { $arguments += "--match-target-ttl" }
-        if ($target.removeArchivedTargetOnlyItems -eq $true) { $arguments += "--remove-archived-target-only" }
+        # The environment switch records an approval given after checkpoints were bound to the manifest.
+        if ($target.removeArchivedTargetOnlyItems -eq $true -or
+            $env:TRIPPLANNER_MIGRATION_REMOVE_ARCHIVED_TARGET_ONLY -eq "1") { $arguments += "--remove-archived-target-only" }
     }
     Invoke-CheckedCommand -Executable (Get-MigrationPython $repoRoot) `
         -Arguments $arguments -Description "Cosmos $Database migration"
+}
+
+function Get-TargetAppUrl {
+    param([Parameter(Mandatory)]$App)
+    return "https://management.azure.com/subscriptions/$($target.subscriptionId)/resourceGroups/$($App.resourceGroup)/providers/Microsoft.App/containerApps/$($App.appName)"
+}
+
+function Get-TargetAppState {
+    param([Parameter(Mandatory)]$App)
+    # Write-Host in Invoke-CheckedCommand is not captured, so only the state is returned.
+    return Invoke-CheckedCommand "az" @("rest", "--method", "get",
+        "--url", "$(Get-TargetAppUrl $App)?api-version=2025-01-01",
+        "--query", "properties.runningStatus", "--output", "tsv") "read $($App.appName) state" -Capture
 }
 
 function Start-TargetApp {
     param([Parameter(Mandatory)]$App)
     # The CLI has no `containerapp start`. A reused app may have been stopped at an earlier
     # cutover, and deploying a new revision does not start it.
-    $id = "/subscriptions/$($target.subscriptionId)/resourceGroups/$($App.resourceGroup)/providers/Microsoft.App/containerApps/$($App.appName)"
-    $url = "https://management.azure.com$id"
-    $version = "api-version=2025-01-01"
-    $state = Invoke-CheckedCommand "az" @("rest", "--method", "get", "--url", "$url`?$version",
-        "--query", "properties.runningStatus", "--output", "tsv") "read $($App.appName) state" -Capture
-    if ($state -eq "Running") { return }
-    Invoke-CheckedCommand "az" @("rest", "--method", "post", "--url", "$url/start?$version") "start $($App.appName)"
+    if ((Get-TargetAppState $App) -eq "Running") { return }
+    Invoke-CheckedCommand "az" @("rest", "--method", "post",
+        "--url", "$(Get-TargetAppUrl $App)/start?api-version=2025-01-01") "start $($App.appName)"
 }
 
 function Stop-SourceServing {
@@ -314,11 +325,12 @@ switch ($Phase) {
                     "--output", "none"
                 ) "suspend target production job before cutover"
             }
-            $prodRevisions = @(Get-AzureJson -Description "list active target production revisions" -Arguments @(
+            # A stopped app already serves nothing; cutover starts it.
+            $prodRevisions = if ((Get-TargetAppState $prod) -eq "Stopped") { @() } else { @(Get-AzureJson -Description "list active target production revisions" -Arguments @(
                 "containerapp", "revision", "list", "--subscription", $target.subscriptionId,
                 "--resource-group", $prod.resourceGroup, "--name", $prod.appName,
                 "--query", "[?properties.active].name"
-            ))
+            )) }
             foreach ($revision in $prodRevisions) {
                 Invoke-CheckedCommand "az" @(
                     "containerapp", "revision", "deactivate", "--subscription", $target.subscriptionId,

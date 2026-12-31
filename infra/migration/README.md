@@ -263,7 +263,9 @@ repeat a partially completed DNS/data transition.
   `matchSourceTtl` aligns target TTLs with the source.
   `removeArchivedTargetOnlyItems` deletes items that exist only on the target
   so the copy can be exact. Both act only after the target snapshot is written.
-  The second stays `false` until the owner approves it.
+  The second stays `false` until the owner approves it; an approval given during
+  a run is passed as `TRIPPLANNER_MIGRATION_REMOVE_ARCHIVED_TARGET_ONLY=1`, which
+  keeps the manifest-bound checkpoints valid.
 - **Unrelated source projects:** with `preserveSource: true`, resources outside
   `source.resourceGroups` are reported and left alone instead of failing preflight.
 - **DNS:** `azure/Wait-ManualDnsCutover.ps1` is the cutover hook for hand-edited
