@@ -77,6 +77,11 @@ function Assert-SourceScopeComplete {
     $outside = @($resources | Where-Object { $_.resourceGroup -notin @($source.resourceGroups) })
     if ($outside.Count -gt 0) {
         $summary = $outside | ForEach-Object { "$($_.resourceGroup)/$($_.name) [$($_.type)]" }
+        if ($azure.preserveSource -eq $true -and $Phase -ne "retire") {
+            # Nothing is retired from a preserved source, so unrelated projects may stay in it.
+            Write-Warning "Not migrated (outside azure.source.resourceGroups): $($summary -join '; ')"
+            return
+        }
         throw "Source subscription has resources outside the retirement allowlist: $($summary -join '; '). Add them explicitly or migrate them separately."
     }
 }
@@ -96,7 +101,7 @@ function Get-CosmosDatabases {
 }
 
 function Invoke-CosmosCopy {
-    param([Parameter(Mandatory)][string]$Database, [switch]$VerifyOnly)
+    param([Parameter(Mandatory)][string]$Database, [switch]$VerifyOnly, [switch]$DryRun)
     $arguments = @(
         (Join-Path $repoRoot "scripts/cosmos_copy.py"),
         "--src-subscription", $source.subscriptionId,
@@ -111,13 +116,31 @@ function Invoke-CosmosCopy {
         $directory = [Environment]::GetEnvironmentVariable("TRIPPLANNER_MIGRATION_$($mapping[1])_AZURE_CONFIG_DIR")
         if ($directory) { $arguments += @("--$($mapping[0])-azure-config-dir", $directory) }
     }
-    if (-not $VerifyOnly) {
+    if (-not ($VerifyOnly -or $DryRun)) {
         $backupName = "target-before-$Database-$(Get-Date -Format 'yyyyMMddHHmmssfff')"
         $arguments += @("--target-backup-dir", (Join-Path $EvidenceDirectory $backupName))
     }
     if ($VerifyOnly) { $arguments += "--verify-only" }
+    elseif ($DryRun) { $arguments += "--dry-run" }
+    else {
+        if ($target.matchSourceTtl -eq $true) { $arguments += "--match-target-ttl" }
+        if ($target.removeArchivedTargetOnlyItems -eq $true) { $arguments += "--remove-archived-target-only" }
+    }
     Invoke-CheckedCommand -Executable (Get-MigrationPython $repoRoot) `
         -Arguments $arguments -Description "Cosmos $Database migration"
+}
+
+function Start-TargetApp {
+    param([Parameter(Mandatory)]$App)
+    # The CLI has no `containerapp start`. A reused app may have been stopped at an earlier
+    # cutover, and deploying a new revision does not start it.
+    $id = "/subscriptions/$($target.subscriptionId)/resourceGroups/$($App.resourceGroup)/providers/Microsoft.App/containerApps/$($App.appName)"
+    $url = "https://management.azure.com$id"
+    $version = "api-version=2025-01-01"
+    $state = Invoke-CheckedCommand "az" @("rest", "--method", "get", "--url", "$url`?$version",
+        "--query", "properties.runningStatus", "--output", "tsv") "read $($App.appName) state" -Capture
+    if ($state -eq "Running") { return }
+    Invoke-CheckedCommand "az" @("rest", "--method", "post", "--url", "$url/start?$version") "start $($App.appName)"
 }
 
 function Stop-SourceServing {
@@ -185,6 +208,8 @@ switch ($Phase) {
             }
             Assert-ConfiguredValue "azure.target.hosted.$environment.openAiAccount" $target.hosted.$environment.openAiAccount
             Assert-ConfiguredValue "azure.target.hosted.$environment.openAiDeployment" $target.hosted.$environment.openAiDeployment
+            Assert-ConfiguredValue "azure.target.hosted.$environment.openAiModel" $target.hosted.$environment.openAiModel
+            Assert-ConfiguredValue "azure.target.hosted.$environment.openAiModelVersion" $target.hosted.$environment.openAiModelVersion
         }
         $providers = @(Get-AzureJson -Description "inspect target providers" -Arguments @(
             "provider", "list", "--subscription", $target.subscriptionId,
@@ -255,7 +280,8 @@ switch ($Phase) {
                     -SubscriptionId $target.subscriptionId -ResourceGroup "rg-tripplanner-$environment" `
                     -Location $target.location -AccountName $hosted.openAiAccount `
                     -DeploymentName $hosted.openAiDeployment -SkuName $hosted.openAiSku `
-                    -Capacity $hosted.openAiCapacity
+                    -Capacity $hosted.openAiCapacity `
+                    -ModelName $hosted.openAiModel -ModelVersion $hosted.openAiModelVersion
             }
             $communications = $target.communications
             Invoke-CheckedCommand "az" @(
@@ -270,6 +296,8 @@ switch ($Phase) {
                 & (Join-Path $PSScriptRoot "Deploy-TargetEnvironment.ps1") `
                     -ConfigPath $ConfigPath -Environment $environment -EvidenceDirectory $EvidenceDirectory
             }
+            $canary = Get-Content (Join-Path $EvidenceDirectory "target-canary.json") -Raw | ConvertFrom-Json
+            Start-TargetApp $canary
             $prod = Get-Content (Join-Path $EvidenceDirectory "target-prod.json") -Raw | ConvertFrom-Json
             $prodJobs = @(Get-AzureJson -Description "list target production jobs" -Arguments @(
                 "resource", "list", "--subscription", $target.subscriptionId,
@@ -302,6 +330,7 @@ switch ($Phase) {
             $guardrails.alertEmail = $target.failureAlertEmail
             $guardrails.azure.subscriptionId = $target.subscriptionId
             $guardrails.azure.tenantId = $target.tenantId
+            $guardrails.azure.operatorAccount = $target.account
             $targetGuardrails = Join-Path $EvidenceDirectory "target-billing-guardrails.json"
             Write-MigrationJson $targetGuardrails $guardrails
             & (Join-Path $repoRoot "infra/azure/apply-billing-guardrails.ps1") -ConfigPath $targetGuardrails
@@ -316,9 +345,14 @@ switch ($Phase) {
         }
     }
     "data" {
-        Assert-MigrationCheckpoint $EvidenceDirectory "provision"
-        Assert-Approval $Approval "APPROVE_DATA_COPY" "Initial Azure data copy"
-        if ($WhatIfPreference) { Write-Host "Would copy and exactly verify every source Cosmos database."; break }
+        if (-not $WhatIfPreference) {
+            Assert-MigrationCheckpoint $EvidenceDirectory "provision"
+            Assert-Approval $Approval "APPROVE_DATA_COPY" "Initial Azure data copy"
+        }
+        if ($WhatIfPreference) {
+            foreach ($database in $cosmosDatabases) { Invoke-CosmosCopy -Database $database -DryRun }
+            break
+        }
         $databases = @(Get-CosmosDatabases ([pscustomobject]@{
             subscriptionId = $source.subscriptionId
             cosmosResourceGroup = $source.cosmosResourceGroup
@@ -369,10 +403,7 @@ switch ($Phase) {
         if ($LASTEXITCODE -ne 0) { throw "DNS cutover hook failed." }
         & (Join-Path $PSScriptRoot "Deploy-TargetEnvironment.ps1") `
             -ConfigPath $ConfigPath -Environment prod -EvidenceDirectory $EvidenceDirectory -BindDomains
-        Invoke-CheckedCommand "az" @(
-            "containerapp", "start", "--subscription", $target.subscriptionId,
-            "--resource-group", $prod.resourceGroup, "--name", $prod.appName, "--output", "none"
-        ) "start target production"
+        Start-TargetApp $prod
         & (Join-Path $repoRoot "infra/smoke-hosted.ps1") -Environment production `
             -BaseUrl $prod.url -BrowserBaseUrl "https://$($azure.dns.apex)" `
             -ExpectedOAuthCallback "https://$($azure.dns.apex)/api/auth/callback/google"

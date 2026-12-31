@@ -22,6 +22,9 @@ class Container:
     def query_items(self, **kwargs):
         return deepcopy(self.items)
 
+    def delete_item(self, item, partition_key):
+        self.items = [r for r in self.items if copy._item_key(r) != (partition_key, item)]
+
     def upsert_item(self, item):
         self.writes += 1
         self.items = [row for row in self.items if copy._item_key(row) != copy._item_key(item)]
@@ -29,7 +32,11 @@ class Container:
 
 
 def database(containers):
+    def replace_container(name, *, default_ttl=None, **_):
+        containers[name].ttl = default_ttl
+
     return SimpleNamespace(
+        replace_container=replace_container,
         list_containers=lambda: [{"id": name} for name in containers],
         get_container_client=containers.__getitem__,
     )
@@ -131,3 +138,40 @@ def test_snapshot_preserves_overwritten_target_body(monkeypatch, tmp_path):
     assert copy._sha256(path) == entry["sha256"]
     assert json.loads(path.read_text())["value"] == "previous-target"
     assert target["trips"].items[0]["value"] == "source"
+
+
+def _stale_target(monkeypatch):
+    source = {"trips": Container([{"id": "a", "user_id": "u"}])}
+    target = {"trips": Container([{"id": "old", "user_id": "u"}], ttl=300)}
+    return source, target, *setup(monkeypatch, source, target)
+
+
+def test_dry_run_reports_differences_without_writing(monkeypatch):
+    _, target, src, dst = _stale_target(monkeypatch)
+    report = {}
+    copy.copy_all_containers(src, dst, target_backup_dir=None, dry_run=True, differences=report)
+    assert report["trips"]["target_only_items"] == 1
+    assert report["trips"]["target_default_ttl"] == 300
+    assert [row["id"] for row in target["trips"].items] == ["old"]
+    assert target["trips"].ttl == 300
+
+
+def test_opt_in_reconciles_old_target_only_after_snapshot(monkeypatch, tmp_path):
+    import json
+
+    source, target, src, dst = _stale_target(monkeypatch)
+    copy.copy_all_containers(
+        src,
+        dst,
+        target_backup_dir=tmp_path / "snapshot",
+        match_target_ttl=True,
+        remove_archived_target_only=True,
+    )
+    assert [row["id"] for row in target["trips"].items] == ["a"]
+    assert target["trips"].ttl is None
+    assert [row["id"] for row in source["trips"].items] == ["a"]
+    manifest = json.loads((tmp_path / "snapshot/manifest.json").read_text())
+    entry = manifest["containers"]["trips"]
+    assert entry["schema"]["defaultTtl"] == 300
+    archived = (tmp_path / "snapshot" / entry["file"]).read_text()
+    assert json.loads(archived)["id"] == "old"

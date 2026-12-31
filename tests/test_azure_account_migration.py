@@ -3,7 +3,6 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-
 ROOT = Path(__file__).parents[1]
 MIGRATION_ROOT = ROOT / "infra" / "migration"
 
@@ -44,3 +43,26 @@ def test_azure_migration_defers_redis_provisioning() -> None:
     assert "localRedisName" not in manifest["azure"]["target"]
     assert "local-stack.bicep" not in script
     assert "Microsoft.Cache" not in script
+
+
+def test_return_manifest_reverses_accounts_and_preserves_source() -> None:
+    def load(name: str) -> dict:
+        return json.loads((MIGRATION_ROOT / name).read_text(encoding="utf-8"))["azure"]
+
+    outbound, back = load("cloud-account-migration.json"), load("azure-return-migration.json")
+    for field in ("account", "tenantId", "subscriptionId", "cosmosAccount"):
+        assert back["source"][field] == outbound["target"][field]
+        assert back["target"][field] == outbound["source"][field]
+    assert back["preserveSource"] is True
+    assert back["deleteSourceResourceGroupsOnRetire"] is False
+    assert back["target"]["removeArchivedTargetOnlyItems"] is False
+    assert (ROOT / back["dns"]["cutoverHook"]).is_file()
+
+
+def test_cutover_starts_apps_through_the_management_api() -> None:
+    script = (
+        MIGRATION_ROOT / "azure" / "Invoke-AzureMigration.ps1"
+    ).read_text(encoding="utf-8")
+
+    assert '"containerapp", "start"' not in script
+    assert "/start?" in script

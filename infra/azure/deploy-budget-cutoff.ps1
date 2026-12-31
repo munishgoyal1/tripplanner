@@ -22,7 +22,7 @@ $account = az account show --query "{id:id,tenant:tenantId,user:user.name}" --ou
 if ($LASTEXITCODE -ne 0 -or $account.id -ne $subscriptionId -or $account.tenant -ne $tenantId) {
     throw "Select the configured target Azure subscription and tenant before deploying cutoff automation."
 }
-if ($account.user -ine "munishgoyal@aitripplanner.co") {
+if ($account.user -ine [string]$config.azure.operatorAccount) {
     throw "Refusing cutoff deployment as '$($account.user)'."
 }
 

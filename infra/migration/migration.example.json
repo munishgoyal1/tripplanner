@@ -30,19 +30,25 @@
           "openAiAccount": "<globally-unique-target-local-openai-name>",
           "openAiDeployment": "gpt-4-1-local",
           "openAiSku": "GlobalStandard",
-          "openAiCapacity": 30
+          "openAiCapacity": 30,
+          "openAiModel": "gpt-4.1",
+          "openAiModelVersion": "2025-04-14"
         },
         "canary": {
           "openAiAccount": "<globally-unique-target-canary-openai-name>",
           "openAiDeployment": "gpt-4-1-canary",
           "openAiSku": "Standard",
-          "openAiCapacity": 20
+          "openAiCapacity": 20,
+          "openAiModel": "gpt-4.1",
+          "openAiModelVersion": "2025-04-14"
         },
         "prod": {
           "openAiAccount": "<globally-unique-target-prod-openai-name>",
           "openAiDeployment": "gpt-4-1-global",
           "openAiSku": "GlobalStandard",
-          "openAiCapacity": 50
+          "openAiCapacity": 50,
+          "openAiModel": "gpt-4.1",
+          "openAiModelVersion": "2025-04-14"
         }
       },
       "communications": {

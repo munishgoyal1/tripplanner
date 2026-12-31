@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
-from azure.cosmos import CosmosClient
+from azure.cosmos import CosmosClient, PartitionKey
 
 DEFAULT_CONTAINERS = (
     "users",
@@ -273,7 +273,16 @@ def copy_all_containers(
     dry_run: bool = False,
     verify_only: bool = False,
     workers: int = 1,
+    match_target_ttl: bool = False,
+    remove_archived_target_only: bool = False,
+    differences: dict[str, Any] | None = None,
 ) -> int:
+    """Copy every source container, stopping on target differences by default.
+
+    The two opt-ins reconcile an old target instead of refusing it, and act only
+    after the target snapshot is written. A dry run never raises for either
+    difference; it records counts in ``differences`` so the owner can decide.
+    """
     if _same_coordinates(source, target):
         raise ValueError("Source and target Cosmos coordinates must be different")
     if not (dry_run or verify_only) and target_backup_dir is None:
@@ -287,6 +296,8 @@ def copy_all_containers(
     if missing:
         raise RuntimeError(f"Provision missing target containers before copying: {sorted(missing)}")
     policies = {}
+    ttl_changes: list[str] = []
+    target_only: dict[str, set[tuple[str, str]]] = {}
     for name in sorted(names):
         src_container, dst_container = (
             src.get_container_client(name),
@@ -299,17 +310,37 @@ def copy_all_containers(
             )
         for field in ("partitionKey", "uniqueKeyPolicy", "defaultTtl"):
             if source_schema.get(field) != target_schema.get(field):
+                if field == "defaultTtl" and (dry_run or (match_target_ttl and not verify_only)):
+                    ttl_changes.append(name)
+                    continue
                 raise RuntimeError(f"Container {name}: target {field} differs from source")
         policies[name] = source_schema.get("defaultTtl")
         source_keys = {_item_key(item) for item in _iter_all_items(src_container)}
         target_keys = {_item_key(item) for item in _iter_all_items(dst_container)}
-        if target_keys - source_keys:
+        extra = target_keys - source_keys
+        if differences is not None:
+            differences[name] = {
+                "source_items": len(source_keys),
+                "target_items": len(target_keys),
+                "target_only_items": len(extra),
+                "source_default_ttl": source_schema.get("defaultTtl"),
+                "target_default_ttl": target_schema.get("defaultTtl"),
+            }
+        if extra and (dry_run or (remove_archived_target_only and not verify_only)):
+            target_only[name] = extra
+        elif extra:
             raise RuntimeError(
                 f"Container {name} has target-only items; preserve/archive or choose a fresh "
                 "destination before exact migration. No items were deleted."
             )
     if not (dry_run or verify_only):
         snapshot_database(dst, target_backup_dir)
+        for name in ttl_changes:
+            _match_container_ttl(dst, name, policies[name])
+        for name, keys in target_only.items():
+            container = dst.get_container_client(name)
+            for user_id, item_id in sorted(keys):
+                container.delete_item(item=item_id, partition_key=user_id)
     total = 0
     for name in sorted(names):
         src_container, dst_container = (
@@ -329,6 +360,17 @@ def copy_all_containers(
             count = verify_container(src_container, dst_container, name, default_ttl=policies[name])
         total += count
     return total
+
+
+def _match_container_ttl(database: Any, name: str, default_ttl: int | None) -> None:
+    properties = database.get_container_client(name).read()
+    database.replace_container(
+        name,
+        partition_key=PartitionKey(path="/user_id"),
+        indexing_policy=properties.get("indexingPolicy"),
+        default_ttl=default_ttl,
+        conflict_resolution_policy=properties.get("conflictResolutionPolicy"),
+    )
 
 
 def _database_container_names(database: Any) -> set[str]:
@@ -666,6 +708,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--containers", nargs="+", default=list(DEFAULT_CONTAINERS))
     parser.add_argument("--all-containers", action="store_true")
     parser.add_argument("--target-backup-dir", type=Path)
+    parser.add_argument("--match-target-ttl", action="store_true")
+    parser.add_argument("--remove-archived-target-only", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--verify-only", action="store_true")
     parser.add_argument("--workers", type=int, default=1)
@@ -700,6 +744,7 @@ def main() -> int:
         if not args.dst_db:
             raise ValueError("Full-container copy requires --dst-db")
         target = _connection_from_args(args, "dst")
+        differences: dict[str, Any] = {}
         total = copy_all_containers(
             source,
             target,
@@ -707,8 +752,14 @@ def main() -> int:
             dry_run=args.dry_run,
             verify_only=args.verify_only,
             workers=workers,
+            match_target_ttl=args.match_target_ttl,
+            remove_archived_target_only=args.remove_archived_target_only,
+            differences=differences,
         )
-        print(json.dumps({"items": total, "all_containers": True, "verified": not args.dry_run}))
+        report = {"items": total, "all_containers": True, "verified": not args.dry_run}
+        if args.dry_run:
+            report["containers"] = differences
+        print(json.dumps(report))
         return 0
     if args.export_only:
         if args.dry_run or args.verify_only or args.recovery_drill:

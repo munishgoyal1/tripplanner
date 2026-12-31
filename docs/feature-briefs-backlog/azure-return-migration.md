@@ -33,4 +33,6 @@ resources. Keep Google outside this Azure migration.
 Focused behavioral tests for preservation, auth routing, full-container copy and
 expiry; PowerShell parsing and infrastructure compilation. Azure what-if must
 have no deletes. Run target smoke and data verification before traffic cutover.
-Source and target live acceptance remain pending authenticated access.
+Both subscriptions were inventoried on 2026-12-31; the manifest is
+`infra/migration/azure-return-migration.json`. Provisioning, data copy, target
+acceptance and cutover remain.

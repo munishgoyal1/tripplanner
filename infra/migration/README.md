@@ -176,9 +176,9 @@ project and source retirement cannot run without its dedicated verification gate
 Owner request tracked in issue #362: organizational Azure account back to the
 personal account, reusing compatible old resource groups. The checked-in
 `cloud-account-migration.json` is historical and still points in the original
-opposite direction. Do not run it for the return migration. Build a new ignored
-manifest from the authenticated inventories; neither old resource names nor the
-old image tag prove the target is ready. The Visual Studio benefit's dev/test
+opposite direction. Do not run it for the return migration. Use
+`azure-return-migration.json`, built from the authenticated inventories of
+2026-12-31. It reuses the resources still present in the personal subscription. The Visual Studio benefit's dev/test
 restrictions apply independently of environment names.
 
 Source preservation now defaults on: `preserveSource: true` plus
@@ -253,5 +253,22 @@ repeat a partially completed DNS/data transition.
    coordinates, grant the requested separate Cosmos Reader access, and verify
    target health. Source resource deletion is excluded from this migration.
 
-As of the repository preparation, live inventory, model/DNS checks, other-data
-adapters, target provisioning, data copy and traffic cutover are not yet run.
+### Reusing the old target
+
+- **Models:** each `hosted` entry names its model and version. The personal
+  subscription has no `gpt-5.4-mini` DataZoneStandard quota, so the return
+  manifest uses GlobalStandard, which may process requests outside the US.
+- **Data differences:** run the `data` phase with `-WhatIf` first. It is
+  read-only and prints per-container item counts, target-only counts and TTLs.
+  `matchSourceTtl` aligns target TTLs with the source.
+  `removeArchivedTargetOnlyItems` deletes items that exist only on the target
+  so the copy can be exact. Both act only after the target snapshot is written.
+  The second stays `false` until the owner approves it.
+- **Unrelated source projects:** with `preserveSource: true`, resources outside
+  `source.resourceGroups` are reported and left alone instead of failing preflight.
+- **DNS:** `azure/Wait-ManualDnsCutover.ps1` is the cutover hook for hand-edited
+  DNS. It prints the Namecheap records and waits for both names to resolve to
+  the target. Add the `asuid` TXT records in advance, and lower the TTL.
+
+As of 2026-12-31, both inventories are complete. Target provisioning, data copy
+and traffic cutover are not yet run.
