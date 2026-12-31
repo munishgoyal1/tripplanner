@@ -11,11 +11,10 @@ never drift away from the budget it is supposed to protect.
 
 Two sizing rules, deliberately different:
 
-* **Daily quotas are cost-derived.** A single SKU may not consume more than
-  ``googleShareOfDailyCeiling`` of the daily INR ceiling, times ``dailyHeadroom``.
-  For a SKU with a free monthly allowance the environment's reserved slice of
-  that pooled allowance is the binding number instead, since calls inside the
-  pool cost nothing and capping below it would throttle quality for no saving.
+* **Daily quotas come from Google's free caps only.** The owner never pays for
+  Google Maps Platform, so each quota is the environment's share of the monthly
+  free cap divided by 31. The INR ceiling plays no part: refused calls are the
+  accepted outcome. See ``googleFreeTier`` in ``config/cost-model.json``.
 * **Per-minute quotas are NOT cost-derived.** They exist so ``places_cache._pace``
   can self-pace under the same ceiling Google enforces without tripping the
   provider circuit breaker. Sizing them for cost is what produced the documented
@@ -34,7 +33,6 @@ from __future__ import annotations
 import argparse
 import json
 import re
-import sys
 from pathlib import Path
 from typing import Any
 
@@ -42,21 +40,6 @@ ROOT = Path(__file__).resolve().parents[1]
 COST_MODEL_PATH = ROOT / "config" / "cost-model.json"
 GUARDRAILS_PATH = ROOT / "infra" / "billing-guardrails.json"
 ENVIRONMENTS = ("local", "canary", "prod")
-
-sys.path.insert(0, str(ROOT / "src"))
-from tripplanner.pricing import GOOGLE_PLACES_USD_PER_REQUEST  # noqa: E402
-
-#: Quota id -> the priced SKU it consumes. Quotas with no entry bound an API
-#: surface the application does not call; they stay pinned at their configured
-#: value so a leaked key cannot spend through an unused operation.
-QUOTA_SKU = {
-    ("places.googleapis.com", "SearchTextRequestPerDayPerProject"): "text_search:pro",
-    ("places.googleapis.com", "GetPlaceRequestPerDayPerProject"): (
-        "place_details:enterprise_atmosphere"
-    ),
-    ("places.googleapis.com", "GetPhotoMediaRequestPerDayPerProject"): "photo_media:photo_media",
-}
-
 
 def load_cost_model() -> dict[str, Any]:
     return json.loads(COST_MODEL_PATH.read_text(encoding="utf-8"))
@@ -83,43 +66,24 @@ def daily_ceiling_inr(environment: str) -> float:
     return _profile_number(environment, "COST_CEILING_INR_DAILY")
 
 
-def derive_daily_quota(environment: str, sku: str, model: dict[str, Any]) -> int:
-    """Calls per day this environment may make of one SKU.
+def free_tier_daily_quota(environment: str, quota_key: str, model: dict[str, Any]) -> int:
+    """Calls per day this environment may make so the account never leaves the free cap.
 
-    Free allowance first, then what the budget can buy beyond it. The quota must
-    never be the thing that binds before the INR ceiling does -- that is what
-    call-counting limits used to do, throttling a complex trip for reasons
-    unrelated to money. Its job is to stop a compromised key or a runaway loop,
-    so it sits above the budget and lets the ledger refuse first.
+    A Google quota is the only control that rejects a call before it is billed.
+    31 days, rounded down, keeps the longest month inside the cap.
     """
-    unit_usd = GOOGLE_PLACES_USD_PER_REQUEST.get(sku)
-    if not unit_usd:
-        raise SystemExit(f"No price for {sku}; cannot derive a daily quota from a budget.")
-
-    sizing = model["quotaSizing"]
-    inr_per_usd = float(model["fx"]["inrPerUsd"])
-    budget_inr = (
-        daily_ceiling_inr(environment)
-        * float(sizing["googleShareOfDailyCeiling"])
-        * float(sizing["dailyHeadroom"])
-    )
-    paid_calls = int(budget_inr / (unit_usd * inr_per_usd))
-
-    # This environment's daily slice of the account-wide free monthly allowance.
-    # Calls inside it cost nothing, so they are headroom the budget never sees.
-    free_pool = int(model["freePoolsPerMonth"].get(sku, 0) or 0)
-    share = float(model["freePoolShare"][environment])
-    free_calls = int(free_pool * share / 30.0)
-
-    return max(1, free_calls + paid_calls)
+    policy = model["googleFreeTier"]
+    cap = int(policy["monthlyCaps"][quota_key][policy["pricingRegion"]])
+    return int(cap * float(model["freePoolShare"][environment]) / 31)
 
 
 def derived_quota_rows(model: dict[str, Any]) -> dict[tuple[str, str], dict[str, int]]:
     floors = model["quotaSizing"]["burstPerMinuteFloor"]
     derived: dict[tuple[str, str], dict[str, int]] = {}
-    for (service, quota_id), sku in QUOTA_SKU.items():
+    for key in model["googleFreeTier"]["monthlyCaps"]:
+        service, _, quota_id = key.partition("/")
         derived[(service, quota_id)] = {
-            environment: derive_daily_quota(environment, sku, model)
+            environment: free_tier_daily_quota(environment, key, model)
             for environment in ENVIRONMENTS
         }
     for key, floor in floors.items():
@@ -363,10 +327,14 @@ def derive_cloud_budgets(guardrails: dict[str, Any], model: dict[str, Any]) -> l
     changes: list[str] = []
     for cloud, cloud_share in (("gcp", share), ("azure", 1.0 - share)):
         total = 0
+        # Google must cost nothing, so its budgets only detect a failed cap.
+        free_only = int(model["googleFreeTier"]["budgetInr"]) if cloud == "gcp" else None
         for environment in guardrails[cloud]["environments"]:
             name = environment["name"]
-            monthly = int(monthly_ceiling_inr(name) * cloud_share)
-            daily = int(daily_ceiling_inr(name) * cloud_share)
+            monthly = (
+                int(monthly_ceiling_inr(name) * cloud_share) if free_only is None else free_only
+            )
+            daily = int(daily_ceiling_inr(name) * cloud_share) if free_only is None else free_only
             if environment.get("budget") != monthly:
                 changes.append(
                     f"{cloud} budget [{name}]: {environment.get('budget')} -> {monthly}"
@@ -380,6 +348,8 @@ def derive_cloud_budgets(guardrails: dict[str, Any], model: dict[str, Any]) -> l
             total += monthly
         # The account-wide alert is only meaningful if it equals what the
         # environments can collectively spend.
+        if free_only is not None:
+            total = free_only
         global_budget = guardrails[cloud]["globalBudget"]
         if global_budget.get("amount") != total:
             changes.append(

@@ -4,25 +4,64 @@
     "$comment": "ALL ceilings and every persisted ledger amount are INR. USD appears only in provider pricing catalogs and is converted exactly once, at ledger ingestion, via cost_model.usd_to_inr(). Never compare a USD figure to an INR ceiling.",
     "inrPerUsd": 88.0
   },
-  "freePoolsPerMonth": {
-    "$comment": "Google Maps Platform free monthly allowances, pooled across EVERY project on the billing account rather than granted per project -- the three environments share one pool, so freePoolShare below must sum to <= 1.0.",
-    "text_search:pro": 35000,
-    "text_search:enterprise_atmosphere": 7000,
-    "place_details:enterprise_atmosphere": 7000,
-    "place_details:pro": 7000,
-    "compute_routes:routes_essentials": 70000,
-    "static_map:static_maps": 70000
-  },
   "freePoolShare": {
-    "$comment": "Share of each pooled allowance reserved per environment. Must sum to <= 1.0. Local takes the largest share because owner testing is the dominant consumer.",
-    "local": 0.5,
-    "canary": 0.15,
-    "prod": 0.35
+    "$comment": "Share of each account-wide Google free cap given to each environment. Must sum to <= 1.0. Production gets most of it, because refused calls there reach real users.",
+    "local": 0.25,
+    "canary": 0.1,
+    "prod": 0.65
+  },
+  "googleFreeTier": {
+    "$comment": "OWNER POLICY (2026-12-31): never pay for Google Maps Platform. Every daily GCP quota is floor(monthly free cap x freePoolShare / 31), so even a full month at the limit in every environment stays inside the free cap, whatever the app or a leaked key does. Refused calls are acceptable; a bill is not. Caps are per billing account, so no other project on it may use these APIs. Each value is the cap of the most expensive SKU the quota can be billed as, because one quota counts all SKU tiers: ratings, prices, hours and websites make Text Search and Place Details Enterprise, traffic-aware routing makes Compute Routes Pro, and the legacy places-backend quota can bill Contact or Atmosphere data. Sources, checked 2026-12-31: developers.google.com/maps/billing-and-pricing/pricing and /pricing-india, and the Places data-fields page.",
+    "pricingRegion": "global",
+    "$pricingRegionComment": "Keep 'global' until a billing report shows SKUs named '(India)'. India caps are 7x larger but need an Indian billing account AND a large majority of usage in India, and Google can withdraw them.",
+    "monthlyCaps": {
+      "places.googleapis.com/SearchTextRequestPerDayPerProject": {
+        "global": 1000,
+        "india": 7000
+      },
+      "places.googleapis.com/GetPlaceRequestPerDayPerProject": {
+        "global": 1000,
+        "india": 7000
+      },
+      "places.googleapis.com/SearchNearbyRequestPerDayPerProject": {
+        "global": 1000,
+        "india": 7000
+      },
+      "places.googleapis.com/GetPhotoMediaRequestPerDayPerProject": {
+        "global": 1000,
+        "india": 7000
+      },
+      "places.googleapis.com/AutocompletePlacesRequestPerDayPerProject": {
+        "global": 10000,
+        "india": 70000
+      },
+      "places-backend.googleapis.com/BillableDefaultPerDayPerProject": {
+        "global": 1000,
+        "india": 7000
+      },
+      "routes.googleapis.com/ComputeRoutesRequestsPerDay": {
+        "global": 5000,
+        "india": 35000
+      },
+      "routes.googleapis.com/ComputeRouteMatrixCellsPerDay": {
+        "global": 5000,
+        "india": 35000
+      },
+      "static-maps-backend.googleapis.com/BillableDefaultPerDayPerProject": {
+        "global": 10000,
+        "india": 70000
+      },
+      "maps-backend.googleapis.com/BillableDefaultPerDayPerProject": {
+        "global": 5000,
+        "india": 35000
+      }
+    },
+    "budgetInr": 100,
+    "$budgetComment": "Budgets are a backstop, not the control. Free usage reports as zero cost, so any real spend means a cap failed. The account-wide budget triggers the billing shutoff."
   },
   "quotaSizing": {
-    "$comment": "GCP quota preferences are the real-time hard net beneath the INR ceiling. A daily quota is sized so one SKU alone cannot consume more than googleShareOfDailyCeiling of the daily INR ceiling, times dailyHeadroom. Per-MINUTE quotas are deliberately NOT cost-derived -- they exist to keep places_cache._pace() from tripping the provider circuit breaker, so they come from burstPerMinuteFloor instead.",
+    "$comment": "googleShareOfDailyCeiling splits the INR ceiling between the clouds; only the Azure budgets use it now, because Google budgets come from googleFreeTier.budgetInr. Per-MINUTE quotas are deliberately NOT cost-derived -- they exist to keep places_cache._pace() from tripping the provider circuit breaker, so they come from burstPerMinuteFloor. Daily quotas come from googleFreeTier.",
     "googleShareOfDailyCeiling": 0.5,
-    "dailyHeadroom": 1.5,
     "burstPerMinuteFloor": {
       "places.googleapis.com/SearchTextRequestPerMinutePerProject": {
         "local": 90,

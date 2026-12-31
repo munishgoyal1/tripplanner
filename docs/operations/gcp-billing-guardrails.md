@@ -35,6 +35,26 @@ troubleshoot what the script automates.
 Quota applies never loosen an existing lower preference by default. Pass
 `-AllowQuotaIncreases` only for a deliberate capacity increase.
 
+## Owner policy: never pay for Google Maps
+
+Set 2026-12-31. Google calls may fail; they may not produce a bill. This replaces
+every older amount and sizing rule in this document where they differ.
+
+- **Hard control:** each daily quota is `floor(monthly free cap x environment share
+  / 31)`. The caps are in `googleFreeTier` in `config/cost-model.json`, pooled over
+  the billing account and set to the most expensive SKU the quota can bill as.
+  Google rejects calls above a quota before they are billed.
+- **Backstop:** a 100 INR budget. Free usage reports as zero, so any spend means a
+  cap failed. When armed, the shutoff unlinks billing, but hours late.
+- **Region:** the caps use the global price list. India caps are seven times larger
+  but need Indian billing and a large majority of usage in India. Switch
+  `pricingRegion` to `india` only after a billing report shows `(India)` SKUs.
+- **Order for a new billing link:** apply and verify all quotas while the projects
+  are unlinked, then link billing. No other project on that billing account may
+  use these APIs, because the free caps are shared.
+- **Not covered:** quotas limit requests, not prices. Google can change a free cap,
+  so recheck the price list when it announces a change.
+
 ## What a budget does and does not do
 
 A Cloud Billing budget **only sends notifications**. Nothing in Google Cloud
@@ -331,11 +351,8 @@ python scripts/derive_limits.py
 
 Two sizing rules, deliberately different:
 
-- **Daily quotas are cost-derived**, sized as this environment's slice of the
-  pooled free monthly allowance *plus* what the daily INR ceiling can buy beyond
-  it. They sit **above** the budget on purpose: the ceiling must refuse first, so
-  a quota never throttles a legitimately complex trip. A quota's job is to stop a
-  compromised key or a runaway loop, not to manage spend.
+- **Daily quotas come only from Google's free caps** (see the owner policy above).
+  They bind before the INR ceiling, and refused calls are the accepted outcome.
 - **Per-minute quotas are not cost-derived.** They exist so `places_cache._pace`
   can self-pace under the same ceiling Google enforces without tripping the
   provider circuit breaker. Sizing them for cost is what produced the 40-60 second
@@ -347,25 +364,25 @@ low so a leaked key cannot spend the cloud allowance through an unused operation
 
 | Quota | local | canary | prod |
 | --- | --- | --- | --- |
-| `SearchTextRequestPerDayPerProject` | 849 | 441 | 674 |
-| `SearchTextRequestPerMinutePerProject` | 60 | 60 | 60 |
-| `GetPlaceRequestPerDayPerProject` | 456 | 375 | 421 |
+| `SearchTextRequestPerDayPerProject` | 8 | 3 | 20 |
+| `SearchTextRequestPerMinutePerProject` | 90 | 60 | 60 |
+| `GetPlaceRequestPerDayPerProject` | 8 | 3 | 20 |
 | `GetPlaceRequestPerMinutePerProject` | 40 | 40 | 40 |
-| `SearchNearbyRequestPerDayPerProject` | 10 | 2 | 3 |
+| `SearchNearbyRequestPerDayPerProject` | 8 | 3 | 20 |
 | `SearchNearbyRequestPerMinutePerProject` | 10 | 10 | 10 |
-| `AutocompletePlacesRequestPerDayPerProject` | 60 | 5 | 20 |
+| `AutocompletePlacesRequestPerDayPerProject` | 80 | 32 | 209 |
 | `AutocompletePlacesRequestPerMinutePerProject` | 20 | 20 | 20 |
-| `GetPhotoMediaRequestPerDayPerProject` | 1,217 | 1,217 | 1,217 |
-| `GetPhotoMediaRequestPerMinutePerProject` | 60 | 60 | 60 |
-| `BillableDefaultPerDayPerProject` (Places JavaScript) | 400 | 20 | 50 |
+| `GetPhotoMediaRequestPerDayPerProject` | 8 | 3 | 20 |
+| `GetPhotoMediaRequestPerMinutePerProject` | 120 | 60 | 60 |
+| `BillableDefaultPerDayPerProject` (Places JavaScript) | 8 | 3 | 20 |
 | `BillableDefaultPerMinutePerProject` (Places JavaScript) | 60 | 60 | 60 |
-| `ComputeRoutesRequestsPerDay` | 200 | 20 | 50 |
+| `ComputeRoutesRequestsPerDay` | 40 | 16 | 104 |
 | `ComputeRoutesRequestsPerMinutePerProject` | 60 | 60 | 60 |
-| `ComputeRouteMatrixCellsPerDay` | 1,000 | 100 | 250 |
+| `ComputeRouteMatrixCellsPerDay` | 40 | 16 | 104 |
 | `ComputeRouteMatrixCellsPerMinutePerProject` | 240 | 240 | 240 |
-| `BillableDefaultPerDayPerProject` (Static Maps) | 200 | 20 | 50 |
+| `BillableDefaultPerDayPerProject` (Static Maps) | 80 | 32 | 209 |
 | `BillableDefaultPerMinutePerProject` (Static Maps) | 60 | 60 | 60 |
-| `BillableDefaultPerDayPerProject` (Maps JavaScript) | 500 | 50 | 100 |
+| `BillableDefaultPerDayPerProject` (Maps JavaScript) | 40 | 16 | 104 |
 | `BillableDefaultPerMinutePerProject` (Maps JavaScript) | 90 | 90 | 90 |
 
 `requiredServices` must equal the union of `browserServices` and
@@ -450,14 +467,11 @@ That gate is the actual 2026-08-27 fix and is unchanged.
 Agent discovery results still seed the structured UI cache, routine metadata
 omits `editorialSummary`, and unfocused views never fetch reviews.
 
-**The agent's Text Search calls are Pro tier, not Essentials.** Its field masks
-request `rating`, `userRatingCount`, `priceLevel` and `websiteUri`
-([`tools/google_places.py`](../../src/tripplanner/tools/google_places.py)), any of
-which promotes the call past Essentials — `http_client.google_operation` classifies
-them correctly. In practice these calls are still free because Text Search Pro
-carries a 35,000/month allowance pooled across the billing account, and
-`config/cost-model.json` reserves a share of that pool per environment. Once a
-share is exhausted the SKU bills at list price and the INR ceiling absorbs it.
+**The agent's Text Search calls are Enterprise tier.** Its field masks request
+`rating`, `userRatingCount`, `priceLevel` and `websiteUri`, which Google lists as
+Enterprise fields. Earlier versions of this document called them Pro and assumed a
+35,000 free allowance; the global Enterprise cap is 1,000 a month. The in-app
+estimate in `http_client.google_operation` still labels them Pro.
 
 ### Spend ceiling
 

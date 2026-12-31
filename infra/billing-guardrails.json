@@ -27,15 +27,15 @@
     "shutoffEnabled": false,
     "globalBudget": {
       "name": "tripplanner-global-8000inr",
-      "amount": 15000
+      "amount": 100
     },
     "environments": [
       {
         "name": "local",
         "project": "aitripplanner-local",
         "budgetName": "tripplanner-local-2000inr",
-        "dailyBudget": 500,
-        "budget": 5000,
+        "dailyBudget": 100,
+        "budget": 100,
         "browserKey": "aitripplanner-local-browser",
         "browserReferrers": [],
         "serverKey": "aitripplanner-local-server"
@@ -44,8 +44,8 @@
         "name": "canary",
         "project": "aitripplanner-canary",
         "budgetName": "tripplanner-canary-2000inr",
-        "dailyBudget": 500,
-        "budget": 5000,
+        "dailyBudget": 100,
+        "budget": 100,
         "browserKey": "aitripplanner-canary-browser",
         "browserReferrers": [
           "https://canary-app-dxnpu3yepagpo.politestone-92347d47.eastus2.azurecontainerapps.io/*"
@@ -56,8 +56,8 @@
         "name": "prod",
         "project": "project-8fc6cc28-590c-4f8b-987",
         "budgetName": "tripplanner-prod-2000inr",
-        "dailyBudget": 500,
-        "budget": 5000,
+        "dailyBudget": 100,
+        "budget": 100,
         "browserKey": "aitripplanner-prod-browser",
         "browserReferrers": [
           "https://aitripplanner.co/*",
@@ -87,9 +87,9 @@
       {
         "service": "places.googleapis.com",
         "quotaId": "SearchTextRequestPerDayPerProject",
-        "local": 849,
-        "canary": 441,
-        "prod": 674
+        "local": 8,
+        "canary": 3,
+        "prod": 20
       },
       {
         "service": "places.googleapis.com",
@@ -101,9 +101,9 @@
       {
         "service": "places.googleapis.com",
         "quotaId": "GetPlaceRequestPerDayPerProject",
-        "local": 456,
-        "canary": 375,
-        "prod": 421
+        "local": 8,
+        "canary": 3,
+        "prod": 20
       },
       {
         "service": "places.googleapis.com",
@@ -115,9 +115,9 @@
       {
         "service": "places.googleapis.com",
         "quotaId": "SearchNearbyRequestPerDayPerProject",
-        "local": 10,
-        "canary": 2,
-        "prod": 3
+        "local": 8,
+        "canary": 3,
+        "prod": 20
       },
       {
         "service": "places.googleapis.com",
@@ -129,9 +129,9 @@
       {
         "service": "places.googleapis.com",
         "quotaId": "AutocompletePlacesRequestPerDayPerProject",
-        "local": 60,
-        "canary": 5,
-        "prod": 20
+        "local": 80,
+        "canary": 32,
+        "prod": 209
       },
       {
         "service": "places.googleapis.com",
@@ -143,9 +143,9 @@
       {
         "service": "places.googleapis.com",
         "quotaId": "GetPhotoMediaRequestPerDayPerProject",
-        "local": 1217,
-        "canary": 1217,
-        "prod": 1217
+        "local": 8,
+        "canary": 3,
+        "prod": 20
       },
       {
         "service": "places.googleapis.com",
@@ -158,9 +158,9 @@
         "service": "places-backend.googleapis.com",
         "quotaId": "BillableDefaultPerDayPerProject",
         "preferenceId": "tp-placesjs-billabledefaultperdayperproject",
-        "local": 400,
-        "canary": 20,
-        "prod": 50
+        "local": 8,
+        "canary": 3,
+        "prod": 20
       },
       {
         "service": "places-backend.googleapis.com",
@@ -173,9 +173,9 @@
       {
         "service": "routes.googleapis.com",
         "quotaId": "ComputeRoutesRequestsPerDay",
-        "local": 200,
-        "canary": 20,
-        "prod": 50
+        "local": 40,
+        "canary": 16,
+        "prod": 104
       },
       {
         "service": "routes.googleapis.com",
@@ -187,9 +187,9 @@
       {
         "service": "routes.googleapis.com",
         "quotaId": "ComputeRouteMatrixCellsPerDay",
-        "local": 1000,
-        "canary": 100,
-        "prod": 250
+        "local": 40,
+        "canary": 16,
+        "prod": 104
       },
       {
         "service": "routes.googleapis.com",
@@ -201,9 +201,9 @@
       {
         "service": "static-maps-backend.googleapis.com",
         "quotaId": "BillableDefaultPerDayPerProject",
-        "local": 200,
-        "canary": 20,
-        "prod": 50
+        "local": 80,
+        "canary": 32,
+        "prod": 209
       },
       {
         "service": "static-maps-backend.googleapis.com",
@@ -216,9 +216,9 @@
         "service": "maps-backend.googleapis.com",
         "quotaId": "BillableDefaultPerDayPerProject",
         "preferenceId": "tp-mapsjs-billabledefaultperdayperproject",
-        "local": 500,
-        "canary": 50,
-        "prod": 100
+        "local": 40,
+        "canary": 16,
+        "prod": 104
       },
       {
         "service": "maps-backend.googleapis.com",
