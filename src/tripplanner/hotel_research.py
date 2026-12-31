@@ -85,6 +85,45 @@ def unresearched_hotel_cities(messages, plan):
     return sorted(cities)
 
 
+def hotel_search_stalled(messages):
+    """True when forcing another hotel search this turn cannot make progress.
+
+    The forced hotel search waits for every placeholder city to be searched, and
+    that match is by exact name. A day labelled "Madurai to Kodaikanal" never
+    matches a search for "Kodaikanal", so without this the gate re-forced the
+    same search on every phase until the turn's liveness budget ran out.
+
+    Two consecutive batches with every provider unavailable also stop it: a
+    refusal is not about the city, so another spelling or city fails the same way.
+    """
+    batches = []
+    reasons = {}
+    for message in messages:
+        if isinstance(message, HumanMessage):
+            batches.clear()
+        elif isinstance(message, AIMessage):
+            calls = {
+                call["id"]: normalize_hotel_locality(call["args"].get("city") or "")
+                for call in message.tool_calls if call["name"] == "search_hotels"
+            }
+            if calls:
+                batches.append(calls)
+        elif isinstance(message, ToolMessage):
+            try:
+                reasons[message.tool_call_id] = (
+                    json.loads(message.content)["hotel_research"]["reason"]
+                )
+            except (ValueError, TypeError, KeyError):
+                continue
+    if len(batches) < 2:
+        return False
+    searched = {city for calls in batches[:-1] for city in calls.values()}
+    return set(batches[-1].values()) <= searched or all(
+        reasons.get(call_id) == "provider_unavailable"
+        for calls in batches[-2:] for call_id in calls
+    )
+
+
 def lodging_concern(stop, plan, day_date=""):
     rows = plan.get("lodging_research")
     rows = rows if isinstance(rows, dict) else {}

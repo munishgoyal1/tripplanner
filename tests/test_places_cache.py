@@ -1244,3 +1244,15 @@ def test_map_tiering_agrees_that_times_and_activities_are_labels():
     assert stop_place_tier("Sunset Point", "attraction") == PLACE
     assert names_overlap("Mysore Palace", "Mysuru Palace")
     assert not names_overlap("India Gate", "Delhi Agra Jaipur Trip")
+
+
+def test_pace_does_not_wait_for_a_slot_while_google_is_refusing(_isolate, monkeypatch):
+    """A denied key made each lookup sit out the minute quota before failing."""
+    sleeps: list[float] = []
+    monkeypatch.setattr(pc.time, "sleep", sleeps.append)
+    monkeypatch.setattr(pc.billing_guardrails, "gcp_quota_per_minute", lambda *a, **k: 1)
+    monkeypatch.setattr(pc.http_client, "circuit_open", lambda _endpoint: True)
+    pc._rate_windows.clear()
+    for _ in range(3):
+        pc._pace("SearchTextRequestPerMinutePerProject", default=30)
+    assert not sleeps

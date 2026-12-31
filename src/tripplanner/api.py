@@ -33,7 +33,7 @@ import os
 import re
 import time
 import traceback
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import asynccontextmanager, nullcontext
 from typing import Any, Literal
 
@@ -761,6 +761,53 @@ def _sse(event: str, data: dict[str, Any]) -> str:
     return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
 
 
+# Container Apps ingress drops a response after 240 s without a byte, and one
+# tool call can legitimately run longer than that.
+_SSE_HEARTBEAT_SEC = 15.0
+
+
+async def _with_heartbeat(events: AsyncGenerator[str]) -> AsyncIterator[str]:
+    """Relay ``events``, adding an SSE comment whenever they go quiet.
+
+    The source runs in one task from start to finish because its usage scopes
+    set and reset context variables, which must happen in the same context.
+    """
+    queue: asyncio.Queue[tuple[str | None, Exception | None]] = asyncio.Queue(maxsize=1)
+
+    async def pump() -> None:
+        failure: Exception | None = None
+        try:
+            async for event in events:
+                await queue.put((event, None))
+        except Exception as exc:
+            failure = exc
+        finally:
+            await events.aclose()
+        await queue.put((None, failure))
+
+    source = asyncio.create_task(pump())
+    pending: asyncio.Task[tuple[str | None, Exception | None]] | None = None
+    try:
+        while True:
+            pending = pending or asyncio.create_task(queue.get())
+            done, _ = await asyncio.wait({pending}, timeout=_SSE_HEARTBEAT_SEC)
+            if not done:
+                yield ": keepalive\n\n"
+                continue
+            event, failure = pending.result()
+            pending = None
+            if failure is not None:
+                raise failure
+            if event is None:
+                return
+            yield event
+    finally:
+        if pending is not None:
+            pending.cancel()
+        source.cancel()
+        await asyncio.gather(source, return_exceptions=True)
+
+
 def _elapsed_clock(started: float) -> str:
     """Where in the turn this happened, so a replay can be read like a log."""
     seconds = max(int(time.monotonic() - started), 0)
@@ -1174,7 +1221,7 @@ async def chat_stream(req: ChatRequest, request: Request) -> StreamingResponse:
                 raise
 
     return StreamingResponse(
-        attributed_gen(),
+        _with_heartbeat(attributed_gen()),
         media_type="text/event-stream",
         headers=_SSE_HEADERS,
         background=BackgroundTask(coordinator.close, turn),

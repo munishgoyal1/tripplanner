@@ -514,6 +514,9 @@ or configured route-provider request.
   The daily ceiling and concurrent reservations remain enforced. Google global
   list estimates and Azure token estimates remain conservative gross usage
   estimates, not invoices or estimates net of shared free monthly allowances.
+- When Google Maps Platform refuses the key or project (401/403) four times in a
+  row, further calls fail immediately during the breaker cooldown. Planning
+  continues with places unverified and hotels TBD instead of waiting for quota.
 
 **Executable proof:**
 

@@ -27,6 +27,7 @@ open circuit exactly like an unreachable provider.
 from __future__ import annotations
 
 import atexit
+import re
 import time
 from dataclasses import dataclass
 from threading import Lock
@@ -87,6 +88,12 @@ _ENDPOINT_POLICIES: dict[str, EndpointPolicy] = {
 
 # 429 is throttling rather than breakage, but it is still a reason to back off.
 _FAILURE_STATUSES = frozenset({429})
+# Google answers 401/403 for the whole key or project (billing off, API disabled,
+# key restricted), never for one place, so every further call fails identically.
+_GOOGLE_MAPS_HOSTS = frozenset(
+    {"places.googleapis.com", "routes.googleapis.com", "maps.googleapis.com"}
+)
+_ACCESS_DENIED_STATUSES = frozenset({401, 403})
 
 _lock = Lock()
 _client: httpx.Client | None = None
@@ -107,6 +114,34 @@ def _header_value(headers: Any, name: str) -> str:
         "",
     )
     return str(match)
+
+
+def circuit_open(endpoint: str) -> bool:
+    """Whether a call to ``endpoint`` would currently be refused locally.
+
+    Read-only: unlike ``allow()`` it never takes the half-open probe, so a caller
+    can skip waiting for a rate-limit slot it would not be able to use.
+    """
+    return _breakers.get(endpoint, policy_for(endpoint).breaker).state == "open"
+
+
+def _google_error_reason(response: httpx.Response) -> str:
+    """Google's machine-readable refusal codes, e.g. ``BILLING_DISABLED``.
+
+    Only the enum-like codes are returned. The human-readable message can name
+    the project or key, so it is never logged.
+    """
+    try:
+        error = response.json()["error"]
+        codes = [error.get("status"), *(
+            detail.get("reason") for detail in error.get("details") or []
+        )]
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return ""
+    return ",".join(dict.fromkeys(
+        code for code in codes
+        if isinstance(code, str) and re.fullmatch(r"[A-Z][A-Z0-9_]{0,63}", code)
+    ))
 
 
 def google_operation(url: str, kwargs: dict[str, Any]) -> tuple[str, str]:
@@ -227,7 +262,7 @@ def _request(
 ) -> httpx.Response:
     """Perform one pooled, budgeted, breakered outbound request."""
     name = endpoint or endpoint_for(url)
-    if name in {"places.googleapis.com", "routes.googleapis.com", "maps.googleapis.com"}:
+    if name in _GOOGLE_MAPS_HOSTS:
         from tripplanner.places_budget import paid_provider_authorized
 
         if not paid_provider_authorized():
@@ -266,7 +301,14 @@ def _request(
         )
         raise
 
-    if response.status_code >= 500 or response.status_code in _FAILURE_STATUSES:
+    access_denied = (
+        name in _GOOGLE_MAPS_HOSTS and response.status_code in _ACCESS_DENIED_STATUSES
+    )
+    if (
+        response.status_code >= 500
+        or response.status_code in _FAILURE_STATUSES
+        or access_denied
+    ):
         breaker.record_failure()
     else:
         breaker.record_success()
@@ -278,6 +320,9 @@ def _request(
         operation,
         sku_class,
         log_context,
+        _google_error_reason(response)
+        if name in _GOOGLE_MAPS_HOSTS and response.status_code >= 400
+        else "",
     )
     return response
 
@@ -309,6 +354,7 @@ def _record(
     operation: str = "",
     sku_class: str = "",
     log_context: dict[str, str] | None = None,
+    error_reason: str = "",
 ) -> None:
     from tripplanner.observability import app_event
     from tripplanner.provider_usage import record_call
@@ -367,6 +413,7 @@ def _record(
         status=status,
         http_status=http_status,
         ms=round(duration_ms, 2),
+        **({"error_reason": error_reason} if error_reason else {}),
         **(
             {"provider": provider, "operation": operation, "sku_class": sku_class}
             if operation
