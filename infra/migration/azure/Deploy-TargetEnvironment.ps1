@@ -110,9 +110,11 @@ $domainParameters = if ($BindDomains -and $Environment -eq "prod") {
         "wwwManagedCertificateName="
     )
 }
+# A release can land mid-run; this changes the image without invalidating bound checkpoints.
+$imageTag = if ($env:TRIPPLANNER_MIGRATION_IMAGE_TAG) { $env:TRIPPLANNER_MIGRATION_IMAGE_TAG } else { $azure.imageTag }
 $overrides = @(
     "namePrefix=$prefix",
-    "containerImage=ghcr.io/munishgoyal1/tripplanner:$($azure.imageTag)",
+    "containerImage=ghcr.io/munishgoyal1/tripplanner:$imageTag",
     "cosmosResourceGroupName=$($target.cosmosResourceGroup)",
     "cosmosAccountName=$($target.cosmosAccount)",
     "failureAlertEmail=$($target.failureAlertEmail)",
