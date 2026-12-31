@@ -147,6 +147,8 @@ def test_production_declares_custom_domain_and_browser_photo_smoke() -> None:
     assert '"browserKey": "aitripplanner-prod-browser"' in guardrails
     assert '-BrowserBaseUrl "https://aitripplanner.co"' in production
     assert "hosted-maps-smoke.mjs" in smoke
+    assert "AllowMapsBillingError" not in production
+    assert "BillingNotEnabledMapError" in browser_smoke
     assert '"--environment=$Environment"' in smoke
     assert "window.gm_authFailure" in browser_smoke
     assert "new window.google.maps.Map" in browser_smoke

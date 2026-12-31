@@ -230,6 +230,10 @@ sync and never treat an online copy as a consistent point-in-time backup.
 
 Each run binds checkpoints to its manifest hash. Changing source/target/image or
 other config requires a fresh run ID; old unbound checkpoints are rejected.
+`-AllowMapsBillingError` lets `validate` and `cutover` accept Google's "billing is
+not enabled" Maps error, and only that one. The checkpoint records it. Use it only
+when the owner has decided to move before Google billing is restored.
+
 `data` and `validate` rerun when resumed before cutover. Once `cutover.json`
 exists, these phases reject attempts to copy the stale source back over the live
 target. Failed cutover recovery still needs operator review: do not blindly

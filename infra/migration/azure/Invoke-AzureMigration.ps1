@@ -5,7 +5,8 @@ param(
     [Parameter(Mandatory)][ValidateSet("preflight", "inventory", "provision", "data", "validate", "cutover", "retire")][string]$Phase,
     [Parameter(Mandatory)][string]$RunId,
     [Parameter(Mandatory)][string]$EvidenceDirectory,
-    [string]$Approval = ""
+    [string]$Approval = "",
+    [switch]$AllowMapsBillingError
 )
 
 $ErrorActionPreference = "Stop"
@@ -18,6 +19,7 @@ $config = Read-MigrationConfig -Path $ConfigPath
 $azure = $config.azure
 $source = $azure.source
 $target = $azure.target
+$smokeResult = if ($AllowMapsBillingError) { "passed; Google Maps billing error accepted" } else { "passed" }
 $cosmosDatabases = @($azure.cosmosDatabases)
 if ($cosmosDatabases.Count -eq 0) {
     throw "azure.cosmosDatabases must explicitly list the hosted databases to migrate."
@@ -408,14 +410,15 @@ switch ($Phase) {
         Assert-MigrationCheckpoint $EvidenceDirectory "data"
         $canary = Get-Content (Join-Path $EvidenceDirectory "target-canary.json") -Raw | ConvertFrom-Json
         & (Join-Path $repoRoot "infra/smoke-hosted.ps1") -Environment canary `
-            -BaseUrl $canary.url -ExpectedOAuthCallback "$($canary.oauthRedirectBase)/auth/callback/google"
+            -BaseUrl $canary.url -ExpectedOAuthCallback "$($canary.oauthRedirectBase)/auth/callback/google" `
+            -AllowMapsBillingError:$AllowMapsBillingError
         if ($LASTEXITCODE -ne 0) { throw "Target canary smoke failed." }
         foreach ($database in @(Get-CosmosDatabases ([pscustomobject]@{
             subscriptionId = $source.subscriptionId
             cosmosResourceGroup = $source.cosmosResourceGroup
             cosmosAccount = $source.cosmosAccount
         }))) { Invoke-CosmosCopy -Database $database -VerifyOnly }
-        Write-MigrationCheckpoint $EvidenceDirectory "validate" ([ordered]@{ canaryUrl = $canary.url; smoke = "passed"; data = "verified" })
+        Write-MigrationCheckpoint $EvidenceDirectory "validate" ([ordered]@{ canaryUrl = $canary.url; smoke = $smokeResult; data = "verified" })
     }
     "cutover" {
         Assert-MigrationCheckpoint $EvidenceDirectory "validate"
@@ -450,9 +453,10 @@ switch ($Phase) {
             -ConfigPath $ConfigPath -Environment prod -EvidenceDirectory $EvidenceDirectory -BindDomains
         & (Join-Path $repoRoot "infra/smoke-hosted.ps1") -Environment production `
             -BaseUrl $prod.url -BrowserBaseUrl "https://$($azure.dns.apex)" `
-            -ExpectedOAuthCallback "https://$($azure.dns.apex)/api/auth/callback/google"
+            -ExpectedOAuthCallback "https://$($azure.dns.apex)/api/auth/callback/google" `
+            -AllowMapsBillingError:$AllowMapsBillingError
         if ($LASTEXITCODE -ne 0) { throw "Target production smoke failed after cutover." }
-        Write-MigrationCheckpoint $EvidenceDirectory "cutover" ([ordered]@{ targetUrl = $prod.url; backup = $backupDirectory; smoke = "passed" })
+        Write-MigrationCheckpoint $EvidenceDirectory "cutover" ([ordered]@{ targetUrl = $prod.url; backup = $backupDirectory; smoke = $smokeResult })
     }
     "retire" {
         Assert-SourceRetirementAllowed $azure

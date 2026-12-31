@@ -8,7 +8,8 @@ param(
     [string]$ExpectedOAuthCallback = "",
     [switch]$Deep = $false,
     [switch]$AllowProductionWrites = $false,
-    [string]$SubscriptionId = ""
+    [string]$SubscriptionId = "",
+    [switch]$AllowMapsBillingError = $false
 )
 
 $ErrorActionPreference = "Stop"
@@ -76,9 +77,9 @@ $frontendRoot = Join-Path $PSScriptRoot "../frontend"
 $npm = if ($IsWindows) { "npm.cmd" } else { "npm" }
 Push-Location $frontendRoot
 try {
-    & $npm exec -- node scripts/hosted-maps-smoke.mjs `
-        "--url=$BrowserBaseUrl" `
-        "--environment=$Environment"
+    $mapsArguments = @("--url=$BrowserBaseUrl", "--environment=$Environment")
+    if ($AllowMapsBillingError) { $mapsArguments += "--allow-maps-billing-error" }
+    & $npm exec -- node scripts/hosted-maps-smoke.mjs @mapsArguments
     if ($LASTEXITCODE -ne 0) {
         throw "Hosted Maps and destination-photo smoke failed for $Environment."
     }
