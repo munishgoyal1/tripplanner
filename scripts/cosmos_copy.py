@@ -280,8 +280,9 @@ def copy_all_containers(
     """Copy every source container, stopping on target differences by default.
 
     The two opt-ins reconcile an old target instead of refusing it, and act only
-    after the target snapshot is written. A dry run never raises for either
-    difference; it records counts in ``differences`` so the owner can decide.
+    after the target snapshot is written. A dry run reports those differences and
+    missing target containers in ``differences`` instead of raising; its returned
+    total covers only the containers present on both sides.
     """
     if _same_coordinates(source, target):
         raise ValueError("Source and target Cosmos coordinates must be different")
@@ -293,11 +294,20 @@ def copy_all_containers(
     if not names:
         raise RuntimeError("Source has no containers; refusing an empty migration")
     missing = names - _database_container_names(dst)
-    if missing:
+    if missing and not dry_run:
         raise RuntimeError(f"Provision missing target containers before copying: {sorted(missing)}")
     policies = {}
     ttl_changes: list[str] = []
     target_only: dict[str, set[tuple[str, str]]] = {}
+    if differences is not None:
+        for name in sorted(missing):
+            source_container = src.get_container_client(name)
+            differences[name] = {
+                "missing_on_target": True,
+                "source_items": sum(1 for _ in _iter_all_items(source_container)),
+                "source_default_ttl": source_container.read().get("defaultTtl"),
+            }
+    names -= missing
     for name in sorted(names):
         src_container, dst_container = (
             src.get_container_client(name),

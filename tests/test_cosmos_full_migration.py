@@ -175,3 +175,18 @@ def test_opt_in_reconciles_old_target_only_after_snapshot(monkeypatch, tmp_path)
     assert entry["schema"]["defaultTtl"] == 300
     archived = (tmp_path / "snapshot" / entry["file"]).read_text()
     assert json.loads(archived)["id"] == "old"
+
+
+def test_dry_run_reports_missing_containers_and_keeps_counting(monkeypatch):
+    item = {"id": "a", "user_id": "u"}
+    source = {"documents": Container([item], ttl=60), "trips": Container([item])}
+    target = {"trips": Container([item])}
+    src, dst = setup(monkeypatch, source, target)
+    report = {}
+    copy.copy_all_containers(src, dst, target_backup_dir=None, dry_run=True, differences=report)
+    assert report["documents"] == {
+        "missing_on_target": True,
+        "source_items": 1,
+        "source_default_ttl": 60,
+    }
+    assert report["trips"]["target_only_items"] == 0
