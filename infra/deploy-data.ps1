@@ -20,6 +20,7 @@ if ($LASTEXITCODE -ne 0) {
     throw "Could not inspect existing Cosmos DB accounts."
 }
 $existingFreeTier = @($existingFreeTierJson | ConvertFrom-Json)
+$matchingAccount = @()
 if ($existingFreeTier.Count -gt 0) {
     $matchingAccount = @($existingFreeTier | Where-Object {
         $_.resourceGroup -eq $ResourceGroup -and
@@ -35,6 +36,19 @@ if ($existingFreeTier.Count -gt 0) {
 $overrides = @("dataResourceGroupName=$ResourceGroup", "location=$Location")
 if (-not [string]::IsNullOrWhiteSpace($AccountName)) {
     $overrides += "cosmosAccountName=$AccountName"
+}
+
+# Azure refuses to change a partition key, so restate version 2 where it already exists.
+if ($matchingAccount.Count -eq 1) {
+    $v2Containers = @(foreach ($database in @("tripplanner-canary", "tripplanner-prod")) {
+        $names = az cosmosdb sql container list --resource-group $ResourceGroup --account-name $AccountName `
+            --database-name $database --query "[?resource.partitionKey.version==``2``].name" -o tsv
+        if ($LASTEXITCODE -ne 0) { throw "Could not inspect containers in $database." }
+        $names | Where-Object { $_ } | ForEach-Object { "$database/$_" }
+    })
+    if ($v2Containers.Count -gt 0) {
+        $overrides += "partitionKeyV2Containers=$(ConvertTo-Json -InputObject $v2Containers -Compress)"
+    }
 }
 
 $verb = if ($DryRun) { "what-if" } else { "create" }

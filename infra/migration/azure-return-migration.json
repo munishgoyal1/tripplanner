@@ -62,7 +62,7 @@
         "rg-tripplanner-prod"
       ],
       "matchSourceTtl": true,
-      "removeArchivedTargetOnlyItems": false
+      "keepTargetOnlyItems": true
     },
     "cosmosDatabases": [
       "tripplanner-canary",

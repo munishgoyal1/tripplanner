@@ -260,12 +260,12 @@ repeat a partially completed DNS/data transition.
   manifest uses GlobalStandard, which may process requests outside the US.
 - **Data differences:** run the `data` phase with `-WhatIf` first. It is
   read-only and prints per-container item counts, target-only counts and TTLs.
-  `matchSourceTtl` aligns target TTLs with the source.
-  `removeArchivedTargetOnlyItems` deletes items that exist only on the target
-  so the copy can be exact. Both act only after the target snapshot is written.
-  The second stays `false` until the owner approves it; an approval given during
-  a run is passed as `TRIPPLANNER_MIGRATION_REMOVE_ARCHIVED_TARGET_ONLY=1`, which
-  keeps the manifest-bound checkpoints valid.
+  `matchSourceTtl` aligns target TTLs with the source after the target snapshot.
+  `keepTargetOnlyItems` leaves items that exist only on the target in place.
+  Every source item must still match exactly. Nothing is deleted.
+- **Partition key versions:** Azure created some old containers with partition
+  key version 2, which cannot be changed. `deploy-data.ps1` detects them and
+  passes the version through, so the deployment does not try to change it.
 - **Unrelated source projects:** with `preserveSource: true`, resources outside
   `source.resourceGroups` are reported and left alone instead of failing preflight.
 - **DNS:** `azure/Wait-ManualDnsCutover.ps1` is the cutover hook for hand-edited

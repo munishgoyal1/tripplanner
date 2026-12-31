@@ -124,10 +124,8 @@ function Invoke-CosmosCopy {
     elseif ($DryRun) { $arguments += "--dry-run" }
     else {
         if ($target.matchSourceTtl -eq $true) { $arguments += "--match-target-ttl" }
-        # The environment switch records an approval given after checkpoints were bound to the manifest.
-        if ($target.removeArchivedTargetOnlyItems -eq $true -or
-            $env:TRIPPLANNER_MIGRATION_REMOVE_ARCHIVED_TARGET_ONLY -eq "1") { $arguments += "--remove-archived-target-only" }
     }
+    if ($target.keepTargetOnlyItems -eq $true) { $arguments += "--keep-target-only" }
     Invoke-CheckedCommand -Executable (Get-MigrationPython $repoRoot) `
         -Arguments $arguments -Description "Cosmos $Database migration"
 }

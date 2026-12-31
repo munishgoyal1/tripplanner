@@ -22,9 +22,6 @@ class Container:
     def query_items(self, **kwargs):
         return deepcopy(self.items)
 
-    def delete_item(self, item, partition_key):
-        self.items = [r for r in self.items if copy._item_key(r) != (partition_key, item)]
-
     def upsert_item(self, item):
         self.writes += 1
         self.items = [row for row in self.items if copy._item_key(row) != copy._item_key(item)]
@@ -156,7 +153,7 @@ def test_dry_run_reports_differences_without_writing(monkeypatch):
     assert target["trips"].ttl == 300
 
 
-def test_opt_in_reconciles_old_target_only_after_snapshot(monkeypatch, tmp_path):
+def test_opt_in_keeps_target_only_items_and_aligns_ttl(monkeypatch, tmp_path):
     import json
 
     source, target, src, dst = _stale_target(monkeypatch)
@@ -165,9 +162,9 @@ def test_opt_in_reconciles_old_target_only_after_snapshot(monkeypatch, tmp_path)
         dst,
         target_backup_dir=tmp_path / "snapshot",
         match_target_ttl=True,
-        remove_archived_target_only=True,
+        keep_target_only=True,
     )
-    assert [row["id"] for row in target["trips"].items] == ["a"]
+    assert [row["id"] for row in target["trips"].items] == ["old", "a"]
     assert target["trips"].ttl is None
     assert [row["id"] for row in source["trips"].items] == ["a"]
     manifest = json.loads((tmp_path / "snapshot/manifest.json").read_text())
@@ -190,3 +187,15 @@ def test_dry_run_reports_missing_containers_and_keeps_counting(monkeypatch):
         "source_default_ttl": 60,
     }
     assert report["trips"]["target_only_items"] == 0
+
+
+def test_partition_version_and_empty_unique_keys_are_not_conflicts():
+    old = {
+        "partitionKey": {"paths": ["/user_id"], "kind": "Hash", "version": 2},
+        "uniqueKeyPolicy": {"uniqueKeys": []},
+    }
+    new = {"partitionKey": {"paths": ["/user_id"], "kind": "Hash"}, "uniqueKeyPolicy": None}
+    for field in ("partitionKey", "uniqueKeyPolicy"):
+        assert copy._comparable_policy(field, old) == copy._comparable_policy(field, new)
+    other = {"uniqueKeyPolicy": {"uniqueKeys": [{"paths": ["/email"]}]}}
+    assert copy._comparable_policy("uniqueKeyPolicy", other) != []

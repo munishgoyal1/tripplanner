@@ -155,7 +155,12 @@ def copy_container(
 
 
 def verify_container(
-    src_container: Any, dst_container: Any, container_name: str, *, default_ttl: Any = _UNSET
+    src_container: Any,
+    dst_container: Any,
+    container_name: str,
+    *,
+    default_ttl: Any = _UNSET,
+    allow_extra: bool = False,
 ) -> int:
     expected_ttl = (
         EXPIRING_CONTAINER_DEFAULT_TTL_SECONDS.get(container_name)
@@ -184,7 +189,7 @@ def verify_container(
             mismatched.append(key)
     mismatched.sort()
 
-    if missing or extra or mismatched:
+    if missing or (extra and not allow_extra) or mismatched:
         raise RuntimeError(
             f"Container {container_name} verification failed: "
             f"missing={len(missing)}, extra={len(extra)}, mismatched={len(mismatched)}"
@@ -274,15 +279,16 @@ def copy_all_containers(
     verify_only: bool = False,
     workers: int = 1,
     match_target_ttl: bool = False,
-    remove_archived_target_only: bool = False,
+    keep_target_only: bool = False,
     differences: dict[str, Any] | None = None,
 ) -> int:
     """Copy every source container, stopping on target differences by default.
 
-    The two opt-ins reconcile an old target instead of refusing it, and act only
-    after the target snapshot is written. A dry run reports those differences and
-    missing target containers in ``differences`` instead of raising; its returned
-    total covers only the containers present on both sides.
+    The two opt-ins accept an old target instead of refusing it: one aligns TTLs
+    after the target snapshot, the other keeps target-only items untouched.
+    A dry run reports those differences and missing target containers in
+    ``differences`` instead of raising; its returned total covers
+    only the containers present on both sides.
     """
     if _same_coordinates(source, target):
         raise ValueError("Source and target Cosmos coordinates must be different")
@@ -298,7 +304,6 @@ def copy_all_containers(
         raise RuntimeError(f"Provision missing target containers before copying: {sorted(missing)}")
     policies = {}
     ttl_changes: list[str] = []
-    target_only: dict[str, set[tuple[str, str]]] = {}
     if differences is not None:
         for name in sorted(missing):
             source_container = src.get_container_client(name)
@@ -319,7 +324,7 @@ def copy_all_containers(
                 f"Unsupported partition scheme in {name}; migration needs a specific adapter"
             )
         for field in ("partitionKey", "uniqueKeyPolicy", "defaultTtl"):
-            if source_schema.get(field) != target_schema.get(field):
+            if _comparable_policy(field, source_schema) != _comparable_policy(field, target_schema):
                 if field == "defaultTtl" and (dry_run or (match_target_ttl and not verify_only)):
                     ttl_changes.append(name)
                     continue
@@ -336,9 +341,7 @@ def copy_all_containers(
                 "source_default_ttl": source_schema.get("defaultTtl"),
                 "target_default_ttl": target_schema.get("defaultTtl"),
             }
-        if extra and (dry_run or (remove_archived_target_only and not verify_only)):
-            target_only[name] = extra
-        elif extra:
+        if extra and not (dry_run or keep_target_only):
             raise RuntimeError(
                 f"Container {name} has target-only items; preserve/archive or choose a fresh "
                 "destination before exact migration. No items were deleted."
@@ -347,10 +350,6 @@ def copy_all_containers(
         snapshot_database(dst, target_backup_dir)
         for name in ttl_changes:
             _match_container_ttl(dst, name, policies[name])
-        for name, keys in target_only.items():
-            container = dst.get_container_client(name)
-            for user_id, item_id in sorted(keys):
-                container.delete_item(item=item_id, partition_key=user_id)
     total = 0
     for name in sorted(names):
         src_container, dst_container = (
@@ -367,9 +366,29 @@ def copy_all_containers(
                 default_ttl=policies[name],
             )
         if not dry_run:
-            count = verify_container(src_container, dst_container, name, default_ttl=policies[name])
+            count = verify_container(
+                src_container,
+                dst_container,
+                name,
+                default_ttl=policies[name],
+                allow_extra=keep_target_only,
+            )
         total += count
     return total
+
+
+def _comparable_policy(field: str, schema: dict[str, Any]) -> Any:
+    """Drop representation differences that cannot change a per-item copy.
+
+    A partition key's hash version only affects physical placement, and the
+    service reports "no unique keys" as absent, null or an empty list.
+    """
+    value = schema.get(field)
+    if field == "partitionKey":
+        return {key: part for key, part in (value or {}).items() if key in ("paths", "kind")}
+    if field == "uniqueKeyPolicy":
+        return (value or {}).get("uniqueKeys") or []
+    return value
 
 
 def _match_container_ttl(database: Any, name: str, default_ttl: int | None) -> None:
@@ -719,7 +738,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--all-containers", action="store_true")
     parser.add_argument("--target-backup-dir", type=Path)
     parser.add_argument("--match-target-ttl", action="store_true")
-    parser.add_argument("--remove-archived-target-only", action="store_true")
+    parser.add_argument("--keep-target-only", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--verify-only", action="store_true")
     parser.add_argument("--workers", type=int, default=1)
@@ -763,7 +782,7 @@ def main() -> int:
             verify_only=args.verify_only,
             workers=workers,
             match_target_ttl=args.match_target_ttl,
-            remove_archived_target_only=args.remove_archived_target_only,
+            keep_target_only=args.keep_target_only,
             differences=differences,
         )
         report = {"items": total, "all_containers": True, "verified": not args.dry_run}

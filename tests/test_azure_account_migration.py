@@ -55,7 +55,7 @@ def test_return_manifest_reverses_accounts_and_preserves_source() -> None:
         assert back["target"][field] == outbound["source"][field]
     assert back["preserveSource"] is True
     assert back["deleteSourceResourceGroupsOnRetire"] is False
-    assert back["target"]["removeArchivedTargetOnlyItems"] is False
+    assert back["target"]["keepTargetOnlyItems"] is True
     assert (ROOT / back["dns"]["cutoverHook"]).is_file()
 
 
