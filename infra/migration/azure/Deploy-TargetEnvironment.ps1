@@ -26,6 +26,39 @@ $templateFile = Join-Path $repoRoot "infra/main.bicep"
 
 Import-DeploymentEnvironment -Path $profile
 Import-DeploymentEnvironment -Path $secretFile
+$env:TRIPPLANNER_MIGRATION_SOURCE_SUBSCRIPTION = $azure.source.subscriptionId
+$env:TRIPPLANNER_MIGRATION_TARGET_SUBSCRIPTION = $target.subscriptionId
+
+function Get-AppEnvironment {
+    param([Parameter(Mandatory)][string]$AppId)
+    $raw = Invoke-CheckedCommand -Executable "az" -Capture -Description "read app settings" -Arguments @(
+        "rest", "--method", "get", "--url", "https://management.azure.com$AppId`?api-version=2025-01-01",
+        "--query", "properties.template.containers[0].env", "--output", "json"
+    )
+    return @($raw | ConvertFrom-Json)
+}
+
+# The local overlays can lag the running app, and main.bicep silently omits a secret whose
+# value is empty. Take secrets from the live source app; values stay in process memory.
+$sourceAppIds = @((Invoke-CheckedCommand -Executable "az" -Capture -Description "find source $Environment app" -Arguments @(
+    "resource", "list", "--subscription", $azure.source.subscriptionId, "--resource-group", $resourceGroup,
+    "--resource-type", "Microsoft.App/containerApps", "--query", "[].id", "--output", "tsv"
+)) -split "\r?\n" | Where-Object { $_ })
+if ($sourceAppIds.Count -ne 1) { throw "Expected one source $Environment app; found $($sourceAppIds.Count)." }
+$sourceEnvironment = @(Get-AppEnvironment $sourceAppIds[0])
+$secretsRaw = Invoke-CheckedCommand -Executable "az" -Capture -Description "read source $Environment secrets" -Arguments @(
+    "rest", "--method", "post", "--url", "https://management.azure.com$($sourceAppIds[0])/listSecrets?api-version=2025-01-01",
+    "--output", "json"
+)
+$sourceSecrets = @{}
+foreach ($secret in @(($secretsRaw | ConvertFrom-Json).value)) { $sourceSecrets[$secret.name] = $secret.value }
+$secretsRaw = $null
+foreach ($entry in @($sourceEnvironment | Where-Object { $_.secretRef })) {
+    $value = [string]$sourceSecrets[$entry.secretRef]
+    if ([string]::IsNullOrWhiteSpace($value)) { throw "Source secret for $($entry.name) could not be read." }
+    [Environment]::SetEnvironmentVariable($entry.name, $value, "Process")
+}
+$sourceSecrets = $null
 
 $openAiKey = Invoke-CheckedCommand -Executable "az" -Capture -Description "read target OpenAI key" -Arguments @(
     "cognitiveservices", "account", "keys", "list",
@@ -137,6 +170,13 @@ if (-not ($BindDomains -and $Environment -eq "prod")) {
         "--resource-group", $resourceGroup, "--name", $appName,
         "--set-env-vars", "OAUTH_REDIRECT_BASE=$oauthBase", "--output", "none"
     )
+}
+
+$targetAppId = "/subscriptions/$($target.subscriptionId)/resourceGroups/$resourceGroup/providers/Microsoft.App/containerApps/$appName"
+$targetNames = @((Get-AppEnvironment $targetAppId).name)
+$missingNames = @($sourceEnvironment.name | Where-Object { $_ -notin $targetNames } | Sort-Object)
+if ($missingNames.Count -gt 0) {
+    throw "Target $Environment app is missing settings the source app has: $($missingNames -join ', ')."
 }
 
 Write-MigrationJson -Path (Join-Path $EvidenceDirectory "target-$Environment.json") -Value ([ordered]@{

@@ -268,6 +268,10 @@ repeat a partially completed DNS/data transition.
   passes the version through, so the deployment does not try to change it.
 - **Unrelated source projects:** with `preserveSource: true`, resources outside
   `source.resourceGroups` are reported and left alone instead of failing preflight.
+- **App secrets:** each target app takes its secrets from the live source app, not
+  the local overlays, which can be incomplete. OpenAI and email keys are then
+  replaced with the target's own. Deployment fails if the target app lacks any
+  setting the source app has.
 - **DNS:** `azure/Wait-ManualDnsCutover.ps1` is the cutover hook for hand-edited
   DNS. It prints the Namecheap records and waits for both names to resolve to
   the target. Add the `asuid` TXT records in advance, and lower the TTL.
