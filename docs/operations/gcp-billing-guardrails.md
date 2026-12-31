@@ -44,7 +44,7 @@ every older amount and sizing rule in this document where they differ.
   / 31)`. The caps are in `googleFreeTier` in `config/cost-model.json`, pooled over
   the billing account and set to the most expensive SKU the quota can bill as.
   Google rejects calls above a quota before they are billed.
-- **Backstop:** a 100 INR budget. Free usage reports as zero, so any spend means a
+- **Backstop:** a budget of about 100 INR a month. Free usage reports as zero, so any spend means a
   cap failed. When armed, the shutoff unlinks billing, but hours late.
 - **Region:** the caps use the global price list. India caps are seven times larger
   but need Indian billing and a large majority of usage in India. Switch

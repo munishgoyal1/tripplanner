@@ -331,10 +331,7 @@ def derive_cloud_budgets(guardrails: dict[str, Any], model: dict[str, Any]) -> l
             name = environment["name"]
             if cloud == "gcp":
                 # Google must cost nothing, so its budgets only detect a failed cap.
-                monthly = daily = round(
-                    float(model["googleFreeTier"]["budgetInr"])
-                    * float(model["freePoolShare"][name])
-                )
+                monthly = daily = int(model["googleFreeTier"]["budgetInr"]) // len(ENVIRONMENTS)
             else:
                 monthly = int(monthly_ceiling_inr(name) * cloud_share)
                 daily = int(daily_ceiling_inr(name) * cloud_share)

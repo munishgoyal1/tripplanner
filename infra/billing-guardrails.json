@@ -27,15 +27,15 @@
     "shutoffEnabled": false,
     "globalBudget": {
       "name": "tripplanner-global-8000inr",
-      "amount": 100
+      "amount": 99
     },
     "environments": [
       {
         "name": "local",
         "project": "aitripplanner-local",
         "budgetName": "tripplanner-local-2000inr",
-        "dailyBudget": 25,
-        "budget": 25,
+        "dailyBudget": 33,
+        "budget": 33,
         "browserKey": "aitripplanner-local-browser",
         "browserReferrers": [],
         "serverKey": "aitripplanner-local-server"
@@ -44,8 +44,8 @@
         "name": "canary",
         "project": "aitripplanner-canary",
         "budgetName": "tripplanner-canary-2000inr",
-        "dailyBudget": 10,
-        "budget": 10,
+        "dailyBudget": 33,
+        "budget": 33,
         "browserKey": "aitripplanner-canary-browser",
         "browserReferrers": [
           "https://canary-app-dxnpu3yepagpo.politestone-92347d47.eastus2.azurecontainerapps.io/*"
@@ -56,8 +56,8 @@
         "name": "prod",
         "project": "project-8fc6cc28-590c-4f8b-987",
         "budgetName": "tripplanner-prod-2000inr",
-        "dailyBudget": 65,
-        "budget": 65,
+        "dailyBudget": 33,
+        "budget": 33,
         "browserKey": "aitripplanner-prod-browser",
         "browserReferrers": [
           "https://aitripplanner.co/*",
