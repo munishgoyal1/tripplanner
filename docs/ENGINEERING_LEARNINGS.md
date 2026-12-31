@@ -2604,3 +2604,10 @@ a manual operator action rather than an automatic deployment permission expansio
   omits a secret whose value is empty, so a key missing from `.env.prod` is removed
   from the live app without appearing as a delete. Compare live secret names with
   the environment file before a full deploy.
+
+## 2026-12-31 - Verify new telemetry in the hosted log, not only at the event call
+
+- `outbound_call.error_reason` had a passing unit test but never appeared in the
+  test site's logs. A refused call has `status="ok"` because the transport worked,
+  and `_should_log_event` drops successful `outbound_call` events. Events with an
+  `error_reason` now pass that filter and print it.
